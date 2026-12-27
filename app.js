@@ -1,0 +1,233 @@
+"use strict";
+const W=window.WSL,D=W.D,$=id=>document.getElementById(id);
+const COLORS=["#178779","#417fb2","#c27b3f","#8256a5","#be5668","#747e43","#438eaa","#986b51"];
+const NAV=[["overview","Übersicht","<path d='M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'/>"],["economy","Regionen","<circle cx='12' cy='12' r='9'/><path d='M3 12h18M12 3c5 4 5 14 0 18M12 3c-5 4-5 14 0 18'/>"],["lab","Labor","<path d='M9 3h6M10 3v7L4 20a1 1 0 001 1h14a1 1 0 001-1l-6-10V3M7 15h10'/>"],["compare","Vergleich","<path d='M4 20V4m0 16h16M8 16l4-6 4 3 4-7M8 10l4 4 4-8 4 4'/>"],["model","Modell","<path d='M4 5a3 3 0 013-2h5v17H7a3 3 0 00-3 1zM20 5a3 3 0 00-3-2h-5v17h5a3 3 0 013 1z'/>"]];
+const escapeHTML=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const f=(n,d=1)=>Number(n).toLocaleString("de-DE",{minimumFractionDigits:d,maximumFractionDigits:d});
+const money=n=>Math.abs(n)>=1000?f(n/1000,2)+" Bio. $":f(n,0)+" Mrd. $";
+const pct=n=>f(n,1)+" %", signed=(n,d=1)=> (n>0?"+":"")+f(n,d);
+const cls=(v,reverse=false)=>Math.abs(v)<.00001?"muted":(reverse?-v:v)>0?"positive":"negative";
+const colorFor=id=>COLORS[Math.max(0,db.scenarios.findIndex(s=>s.id===id))%COLORS.length];
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+let db={version:1,scenarios:[W.create()],active:"base",settings:{offlineHours:24},savedAt:Date.now(),carry:0};
+let page="overview",selected="EUR",mapMetric="gdpPC",chartMetric="gdp",comparisonMetric="gdp",compareA="base",compareB=null,sort={key:"gdp",dir:-1},search="",playing=false,timer=null,speed=1,zoom=1,center=[0,12],mapPaths=[],saveTimer=null,storage=null,saveQueue=Promise.resolve(),toastTimer=null,hiddenAt=null,renderToken=0;
+const A=()=>db.scenarios.find(s=>s.id===db.active)||db.scenarios[0];
+const R=()=>A().regions.find(r=>r.id===selected)||A().regions[0];
+const getS=id=>db.scenarios.find(x=>x.id===id);
+const METRICS={
+ gdp:{name:"Reales BIP",unit:"Bio. $",val:x=>x.gdp/1000,fmt:x=>money(x.gdp)},
+ growth:{name:"BIP-Wachstum",unit:"%",val:x=>x.growth,fmt:x=>pct(x.growth)},
+ inflation:{name:"Inflation",unit:"%",val:x=>x.inflation,fmt:x=>pct(x.inflation)},
+ unemployment:{name:"Arbeitslosigkeit",unit:"%",val:x=>x.unemployment,fmt:x=>pct(x.unemployment)},
+ debt:{name:"Staatsschulden / BIP",unit:"%",val:x=>x.debt,fmt:x=>pct(x.debt)},
+ trade:{name:"Globale Exporte",unit:"Bio. $",val:x=>x.trade/1000,fmt:x=>money(x.trade)},
+ emissions:{name:"CO₂-Emissionen",unit:"Gt/Jahr",val:x=>x.emissions,fmt:x=>f(x.emissions,1)+" Gt"},
+ clean:{name:"Saubere Energie",unit:"%",val:x=>x.clean,fmt:x=>pct(x.clean)},
+ energyPrice:{name:"Energiepreisindex",unit:"Index",val:x=>x.energyPrice,fmt:x=>f(x.energyPrice,1)},
+ foodPrice:{name:"Nahrungsmittelpreisindex",unit:"Index",val:x=>x.foodPrice,fmt:x=>f(x.foodPrice,1)},
+ temp:{name:"Erwärmung (Modell)",unit:"°C",val:x=>x.temp,fmt:x=>"+"+f(x.temp,3)+" °C"},
+ gdpPC:{name:"BIP pro Kopf",unit:"$",val:x=>x.gdpPC??x.gdp/x.pop*1000,fmt:x=>f(x.gdpPC??x.gdp/x.pop*1000,0)+" $"}
+};
+const MAPS={gdpPC:{name:"BIP pro Kopf",val:r=>r.gdp/r.pop*1000,fmt:v=>f(v,0)+" $",log:true},gdp:{name:"BIP",val:r=>r.gdp,fmt:money,log:true},growth:{name:"BIP-Wachstum",val:r=>r.growth,fmt:pct,div:true},inflation:{name:"Inflation",val:r=>r.inflation,fmt:pct},debt:{name:"Staatsschulden",val:r=>r.debt,fmt:pct},unemployment:{name:"Arbeitslosigkeit",val:r=>r.unemployment,fmt:pct},clean:{name:"Saubere Energie",val:r=>r.clean,fmt:pct},emissions:{name:"CO₂ pro Kopf",val:r=>r.emissions/r.pop*1000,fmt:v=>f(v,1)+" t"},trade:{name:"Handelsbilanz",val:r=>r.trade,fmt:pct,div:true},flows:{name:"Handelsverbindungen",val:r=>r.gdp/r.pop*1000,fmt:v=>f(v,0)+" $",log:true}};
+function notify(msg){$("toast").textContent=msg;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),3100)}
+function openStore(){return new Promise((resolve,reject)=>{if(!window.indexedDB)return reject(Error("IndexedDB unavailable"));let q=indexedDB.open("world-systems-lab",1);q.onupgradeneeded=()=>q.result.createObjectStore("save");q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);})}
+function readStore(){return new Promise((resolve,reject)=>{let r=storage.transaction("save","readonly").objectStore("save").get("world");r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
+function persist(){clearTimeout(saveTimer);db.savedAt=Date.now();const value=JSON.stringify(db);const write=async()=>{try{if(storage)await new Promise((res,rej)=>{const tx=storage.transaction("save","readwrite");tx.objectStore("save").put(value,"world");tx.oncomplete=res;tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error)});else localStorage.setItem("wsl-v1",value);$("save-status").innerHTML="<i></i> Lokal gespeichert";}catch(e){$("save-status").textContent="Speichern fehlgeschlagen";notify("Speichern fehlgeschlagen – bitte exportieren.");}};saveQueue=saveQueue.then(write,write);}
+function saveSoon(){clearTimeout(saveTimer);saveTimer=setTimeout(persist,180);$("save-status").textContent="Speichert …"}
+function valid(data){
+ if(!data||data.version!==1||!Array.isArray(data.scenarios)||!data.scenarios.length||data.scenarios.length>8||!data.settings||!Number.isFinite(data.savedAt))throw Error("Ungültiges Spielstandformat");
+ const ids=new Set();
+ for(const s of data.scenarios){
+  if(typeof s.id!=="string"||ids.has(s.id)||typeof s.name!=="string"||!Number.isInteger(s.q)||s.q<0||!s.globals||!s.reference||!Array.isArray(s.history)||!s.history.length||!Array.isArray(s.events)||!Array.isArray(s.regions)||s.regions.length!==D.length)throw Error("Ungültige Zeitlinie");
+  ids.add(s.id);
+  for(const d of D){const r=s.regions.find(x=>x.id===d.id);if(!r||!r.policy||!s.reference[d.id]||["gdp","pop","growth","inflation","debt","clean","productivity","competitiveness","priceLevel","emissions","unemployment","effRate","capital","balance"].some(k=>!Number.isFinite(r[k]))||r.gdp<=0||r.pop<=0||W.POLICY_FIELDS.some(k=>!Number.isFinite(r.policy[k.key])))throw Error("Ungültige Region");}
+  if(["energyPrice","foodPrice","temp","cumulative"].some(k=>!Number.isFinite(s[k]))||W.GLOBAL_FIELDS.some(k=>!Number.isFinite(s.globals[k.key]))||!Number.isFinite(s.reference.fossil)||!Number.isFinite(s.reference.food))throw Error("Ungültiger Weltzustand");
+ }
+ if(!ids.has(data.active))data.active=data.scenarios[0].id;
+ if(![0,1,6,24,168].includes(data.settings.offlineHours))data.settings.offlineHours=24;return data;
+}
+function catchup(from){const hours=db.settings.offlineHours;if(!hours||!from)return 0;let delta=Math.max(0,Date.now()-from)+Math.max(0,db.carry||0),n=Math.min(40,Math.floor(delta/(hours*3600000)));db.carry=delta%(hours*3600000);if(n){W.step(A(),n);W.log(A(),"Offline-Fortschritt: "+n+" Quartale.");}return n;}
+async function boot(){
+ try{storage=await openStore();let s=await readStore();if(s)db=valid(JSON.parse(s));else {let ls=localStorage.getItem("wsl-v1");if(ls)db=valid(JSON.parse(ls));}}
+ catch(e){try{let ls=localStorage.getItem("wsl-v1");if(ls)db=valid(JSON.parse(ls));}catch(_){}}
+ compareA=db.scenarios[0].id;compareB=db.scenarios[1]?.id||null;
+ let n=catchup(db.savedAt);bindStatic();render();persist();if(n)notify(n+" Quartale seit deinem letzten Besuch simuliert.");
+ if("serviceWorker"in navigator&&location.protocol!=="file:")navigator.serviceWorker.register("./sw.js").catch(()=>{});
+}
+function icon(p){return "<svg viewBox='0 0 24 24' aria-hidden='true'>"+p+"</svg>"}
+function renderNav(){for(const id of ["desktop-nav","mobile-nav"])$(id).innerHTML=NAV.map(([key,label,svg])=>'<button class="nav-btn '+(page===key?"active":"")+'" data-page="'+key+'">'+icon(svg)+'<span>'+label+'</span></button>').join("");
+ $("scenario-list").innerHTML=db.scenarios.map((s,i)=>'<button class="scenario-row '+(s.id===A().id?"active":"")+'" data-world="'+escapeHTML(s.id)+'"><span class="swatch" style="background:'+COLORS[i%COLORS.length]+'"></span><span><b>'+escapeHTML(s.name)+'</b><small>'+W.quarter(s.q)+'</small></span></button>').join("");
+ $("mobile-scenarios").innerHTML=db.scenarios.map(s=>'<option value="'+escapeHTML(s.id)+'" '+(s.id===A().id?"selected":"")+'>'+escapeHTML(s.name)+'</option>').join("");
+ $("date-label").textContent=W.quarter(A().q);$("world-label").textContent=A().name;$("play-btn").textContent=playing?"❚❚":"▶";$("play-btn").setAttribute("aria-label",playing?"Simulation pausieren":"Simulation starten");$("play-btn").title=playing?"Simulation pausieren":"Simulation starten";
+}
+function pageHead(title,sub,buttons=""){return '<div class="page-head"><div><h1>'+title+'</h1><p>'+sub+'</p></div><div class="page-actions">'+buttons+'</div></div>'}
+function panelHead(title,sub="",extra=""){return '<div class="panel-heading"><div><h2>'+title+'</h2>'+(sub?'<p>'+sub+'</p>':"")+'</div>'+extra+'</div>'}
+function opt(obj,select){return Object.entries(obj).map(([k,v])=>'<option value="'+k+'" '+(select===k?"selected":"")+'>'+escapeHTML(v.name)+'</option>').join("")}
+function kpi(key,s,base,format,reverse=false){let m=METRICS[key],v=m.val(s),v0=m.val(base),delta=v-v0,meta=s.q===base.q?"Startwert":signed(delta,key==="gdp"?2:key==="temp"?3:1)+" "+m.unit+" seit Start";
+ let vals=A().history.slice(-15).map(m.val),lo=Math.min(...vals),hi=Math.max(...vals);let points=vals.map((x,i)=>[i*48/Math.max(1,vals.length-1),20-(x-lo)/Math.max(.0001,hi-lo)*18].join(",")).join(" ");
+ return '<div class="kpi"><div class="k-label">'+m.name+'</div><div class="k-value">'+(format||m.fmt)(s)+'</div><div class="k-meta '+cls(delta,reverse)+'">'+meta+'</div>'+(vals.length>1?'<svg class="k-spark" viewBox="0 0 48 22"><polyline points="'+points+'" fill="none" stroke="#279488" stroke-width="1.8"/></svg>':"")+'</div>';
+}
+const kpis=(s)=>{let a=W.aggregate(s),b=s.history[0];return '<div class="kpi-grid">'+kpi("gdp",a,b,x=>f(x.gdp/1000,2)+" Bio. $")+kpi("growth",a,b)+kpi("inflation",a,b,null,true)+kpi("energyPrice",a,b,null,true)+'</div>'};
+function events(s){return '<section class="panel">'+panelHead("Verlauf","Letzte Eingriffe und Ereignisse")+'<div class="event-list">'+(s.events.length?s.events.slice(0,12).map(e=>'<div class="event"><span>'+W.quarter(e.q)+'</span><div>'+escapeHTML(e.msg)+'</div></div>').join(""):'<div class="muted" style="font-size:12px;padding:8px 0">Noch keine Eingriffe. Verändere einen Parameter im Labor.</div>')+'</div></section>'}
+function regionDetails(r,compact=false){let d=W.byId[r.id],sec=[["Landwirtschaft",r.sector.agri,"#86a870"],["Industrie",r.sector.industry,"#477b8a"],["Energie",r.sector.energy,"#d1a353"],["Dienstleistung",r.sector.services,"#77b6a8"]];
+ let metrics=[["Reales BIP",money(r.gdp)],["Bevölkerung",f(r.pop,1)+" Mio."],["BIP pro Kopf",f(r.gdp/r.pop*1000,0)+" $"],["Wachstum",pct(r.growth)],["Inflation",pct(r.inflation)],["Arbeitslosigkeit",pct(r.unemployment)],["Staatsschulden",pct(r.debt)],["Haushaltssaldo",pct(r.balance)],["Handelsbilanz",pct(r.trade)],["CO₂-Emissionen",f(r.emissions,2)+" Gt/Jahr"],["Saubere Energie",pct(r.clean)]];
+ return '<div class="detail-region"><div class="region-heading"><h3>'+escapeHTML(d.name)+'</h3><span class="region-tag">'+d.short+'</span></div><dl class="metric-list">'+metrics.map(([n,v])=>"<div><dt>"+n+"</dt><dd>"+v+"</dd></div>").join("")+'</dl><div><div class="subheading">Wirtschaftsstruktur (Modell)</div><div class="sector-bar">'+sec.map(a=>'<span style="background:'+a[2]+';width:'+a[1]/r.gdp*100+'%"></span>').join("")+'</div><div class="sector-legend">'+sec.map(a=>'<span><i style="background:'+a[2]+'"></i>'+a[0]+' '+f(a[1]/r.gdp*100,0)+'%</span>').join("")+'</div></div>'+(compact?'<button class="btn primary full" data-page="economy">Region analysieren & steuern ↗</button>':"")+'</div>';
+}
+function tableHTML(s){
+ const columns=[["name","Region"],["gdp","BIP · Mrd. $"],["growth","Wachstum %"],["inflation","Inflation %"],["unemployment","Arb.los %"],["debt","Schulden %"],["gdpPC","BIP/Kopf $"],["trade","Handel %"],["clean","Saubere E. %"]];
+ const val=(r,k)=>k==="name"?W.byId[r.id].name:k==="gdpPC"?r.gdp/r.pop*1000:r[k];
+ let rows=s.regions.filter(r=>W.byId[r.id].name.toLowerCase().includes(search.toLowerCase())||r.id.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>{let x=val(a,sort.key),y=val(b,sort.key);return sort.dir*(typeof x==="string"?x.localeCompare(y):x-y)});
+ return '<table><thead><tr>'+columns.map(([key,name])=>'<th data-sort="'+key+'">'+name+(sort.key===key?(sort.dir===1?" ↑":" ↓"):"")+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr class="click-row '+(r.id===selected?"selected":"")+'" data-region="'+r.id+'"><td><span class="flagdot" style="background:'+mapColor(r,MAPS[mapMetric])+'"></span>'+escapeHTML(W.byId[r.id].name)+'</td>'+columns.slice(1).map(([key])=>'<td class="'+(key==="growth"||key==="trade"?cls(r[key]):"")+'">'+(key==="gdp"||key==="gdpPC"?f(val(r,key),0):f(val(r,key),1))+'</td>').join("")+'</tr>').join("")+'</tbody></table>';
+}
+function overview(){
+ let s=A(),a=W.aggregate(s);
+ return pageHead("Weltwirtschaft","Deine simulierte Erde · 18 miteinander verflochtene Wirtschaftsregionen",'<button class="btn primary" data-page="lab">Experiment starten ↗</button>')+kpis(s)+
+ '<div class="layout"><div class="stacked"><section class="panel">'+panelHead("Weltkarte","Region auswählen, um Zusammenhänge zu analysieren",'<select id="map-metric" aria-label="Kartenkennzahl" class="map-select">'+opt(MAPS,mapMetric)+'</select>')+'<div class="map-wrap" id="map-wrap"><canvas id="world-map" aria-label="Interaktive Weltkarte"></canvas><div id="map-tip" class="map-tip"></div><div class="map-tools"><button data-zoom="out" aria-label="Verkleinern">−</button><button data-zoom="reset" aria-label="Karte zurücksetzen">⌖</button><button data-zoom="in" aria-label="Vergrößern">+</button></div></div><div class="map-legend"><span id="map-range"></span><span>Natural Earth · Regionenmodell</span></div></section>'+
+ '<section class="panel">'+panelHead("Entwicklung","Historie & 2-Jahres-Projektion bei unveränderten Parametern",'<select id="chart-metric" aria-label="Diagrammkennzahl" class="map-select">'+opt(METRICS,chartMetric)+'</select>')+'<div class="chart-wrap"><canvas id="main-chart" aria-label="Zeitreihe"></canvas></div><div class="chart-legend"><span><i style="background:#178779"></i> Simulation</span><span><i style="background:#89b7b0"></i> Modellprojektion</span></div></section></div>'+
+ '<div class="stacked"><section class="panel">'+panelHead("Ausgewählte Region")+regionDetails(R(),true)+'</section><section class="panel">'+panelHead("Globale Ressourcen")+'<div class="detail-region"><dl class="metric-list">'+[["Bevölkerung",f(a.pop/1000,2)+" Mrd."],["Handelsvolumen",money(a.trade)],["Nahrungsmittelpreis",f(a.foodPrice,1)+" Index"],["CO₂",f(a.emissions,1)+" Gt/Jahr"],["Saubere Energie",pct(a.clean)],["Erwärmung", "+"+f(a.temp,3)+" °C"]].map(([n,v])=>'<div><dt>'+n+'</dt><dd>'+v+'</dd></div>').join("")+'</dl></div></section>'+events(s)+'</div></div>'+
+ '<section class="panel table-panel">'+panelHead("Wirtschaftsregionen","Alle 18 Regionen · Modellwerte",'<input class="table-search" id="table-search" placeholder="Region suchen" value="'+escapeHTML(search)+'" aria-label="Region suchen">')+'<div class="table-wrap" id="economy-table">'+tableHTML(s)+'</div></section><p class="footnote">Realdaten als Ausgangspunkt (Weltbank, 2023); Simulation ab 2024. Kein Wirtschaftsforecast.</p>';
+}
+function control(fld,value,base,scope){
+ const fmt=v=>f(Number(v),Number.isInteger(fld.step)?0:fld.step===.25?2:1)+fld.unit;
+ return '<div class="control"><div class="control-head"><label for="'+scope+'-'+fld.key+'">'+fld.name+'</label><span class="current" id="value-'+scope+'-'+fld.key+'">'+fmt(value)+'</span></div><input id="'+scope+'-'+fld.key+'" type="range" min="'+fld.min+'" max="'+fld.max+'" step="'+fld.step+'" value="'+value+'" data-scope="'+scope+'" data-key="'+fld.key+'" aria-label="'+fld.name+'"><div class="range-labels"><span>'+fmt(fld.min)+'</span><span>'+fmt(fld.max)+'</span></div><p>'+fld.desc+'</p><div class="baseline">Startreferenz: '+fmt(base)+'</div></div>';
+}
+function economy(){
+ let s=A(),r=R(),d=W.byId[r.id],base=W.defPolicy(d),t=W.tradeCalc(s),partners=t.flows.filter(x=>x.from===r.id||x.to===r.id).reduce((a,x)=>{let k=x.from===r.id?x.to:x.from;a[k]=(a[k]||0)+x.value;return a},{}),top=Object.entries(partners).sort((a,b)=>b[1]-a[1]).slice(0,6);
+ return pageHead("Regionen","Wirtschaftsstruktur, Handel und nationale Politik",'<select id="region-select" aria-label="Region wählen">'+D.map(d=>'<option value="'+d.id+'" '+(d.id===selected?"selected":"")+'>'+escapeHTML(d.name)+'</option>').join("")+'</select>')+
+ '<div class="layout"><section class="panel">'+panelHead("Politikgestaltung",escapeHTML(d.name)+" · jährlich wirksame Stellschrauben",'<button class="btn small" id="reset-policy">Zurücksetzen</button>')+'<div class="panel-body"><div class="control-grid">'+W.POLICY_FIELDS.map(x=>control(x,r.policy[x.key],base[x.key],"policy")).join("")+'</div><p class="offline-note">Änderungen werden sofort gespeichert und wirken nach dem nächsten Quartal schrittweise.</p></div></section><div class="stacked"><section class="panel">'+panelHead("Lagebericht")+regionDetails(r)+'</section><section class="panel">'+panelHead("Wichtigste Handelspartner","Importe + Exporte, jährlich")+'<div class="panel-body trade-list">'+top.map(([id,v])=>'<div class="trade-row"><span>'+escapeHTML(W.byId[id].name)+'</span><strong>'+money(v)+'</strong><div><i style="width:'+v/top[0][1]*100+'%"></i></div></div>').join("")+'</div></section></div></div>'+
+ '<div class="layout equal" style="margin-top:16px"><section class="panel">'+panelHead("Reales BIP",escapeHTML(d.name)+" · in Bio. $")+'<div class="chart-wrap"><canvas id="region-chart1"></canvas></div></section><section class="panel">'+panelHead("Inflation & Arbeitslosigkeit","In Prozent")+'<div class="chart-wrap"><canvas id="region-chart2"></canvas></div><div class="chart-legend"><span><i style="background:#178779"></i> Inflation</span><span><i style="background:#c27b3f"></i> Arbeitslosigkeit</span></div></section></div>';
+}
+const PRESETS=[["Energiekrise","Förderkapazität −40 %",{energy:60}],["Technologiesprung","Produktivitätsimpuls +2 Pp.",{tech:2}],["Handelskonflikt","Globale Handelsbarrieren 30 %",{friction:30}],["Grüne Transformation","CO₂-Preis 150 $/t",{carbon:150}],["Agrarrevolution","Erträge +50 %",{agri:150}],["Erntekrise","Agrarproduktivität −30 %",{agri:70}],["Energieüberfluss","Förderkapazität +50 %",{energy:150}],["Klimarisiko","Schadenssensitivität +100 %",{climate:200}]];
+function lab(){let s=A();return pageHead("World Systems Lab","Verändere die Rahmenbedingungen deiner Welt. Beobachte die Folgen.",'<button class="btn" id="fork-lab">＋ Alternative Zeitlinie</button>')+
+ '<div class="hint">Tipp: Zweige zuerst eine Zeitlinie ab, bevor du ein Experiment startest. So kannst du deine neue Welt mit der ursprünglichen vergleichen.</div><section class="panel">'+panelHead("Globale Parameter","Jede Stellschraube wirkt auf alle Regionen",'<button class="btn small" id="reset-globals">Startwerte</button>')+'<div class="panel-body"><div class="control-grid">'+W.GLOBAL_FIELDS.map(x=>control(x,s.globals[x.key],x.base,"global")).join("")+'</div></div></section><section class="panel" style="margin-top:16px">'+panelHead("Szenarien","Presets ändern die angegebenen Parameter in der aktiven Welt.")+'<div class="presets">'+PRESETS.map(([name,desc],i)=>'<button class="preset" data-preset="'+i+'"><strong>'+name+'</strong><span>'+desc+'</span></button>').join("")+'</div></section><div class="layout equal" style="margin-top:16px"><section class="panel">'+panelHead("Voraussichtliche BIP-Entwicklung","Modellprojektion über 5 Jahre · keine Vorhersage")+'<div class="chart-wrap"><canvas id="lab-chart"></canvas></div></section>'+events(s)+'</div>';
+}
+function worldSelect(id,sel){return '<select id="'+id+'" aria-label="Zeitlinie '+id.slice(-1)+'">'+db.scenarios.map(s=>'<option value="'+escapeHTML(s.id)+'" '+(s.id===sel?"selected":"")+'>'+escapeHTML(s.name)+" · "+W.quarter(s.q)+'</option>').join("")+'</select>'}
+function comparison(){
+ let S=getS(compareA)||db.scenarios[0],T=getS(compareB);
+ if(!T||S.id===T.id)T=db.scenarios.find(s=>s.id!==S.id);
+ if(!T)return pageHead("Zeitlinienvergleich","Kausale Experimente mit alternativen Welten")+'<section class="panel empty"><h3>Erstelle eine alternative Zeitlinie</h3><p>Zweige den aktuellen Stand ab. Ändere Parameter in einer der Welten und simuliere beide parallel.</p><button class="btn primary" id="fork-compare">＋ Erste Alternative erstellen</button></section>';
+ compareA=S.id;compareB=T.id;
+ let a=W.aggregate(S),b=W.aggregate(T),same=a.q===b.q, matched=Math.min(a.q,b.q),am=S.history.find(h=>h.q===matched),bm=T.history.find(h=>h.q===matched);
+ let keys=["gdp","growth","inflation","unemployment","debt","trade","energyPrice","foodPrice","emissions","clean","temp","gdpPC"];
+ return pageHead("Zeitlinienvergleich","Vergleiche alternative Entwicklungen derselben Welt",'<button class="btn primary" id="fork-compare">＋ Zeitlinie</button>')+
+ '<section class="panel"><div class="panel-heading"><div><h2>Zwei Welten</h2><p>Beide Zeitlinien bleiben unabhängig gespeichert.</p></div></div><div class="panel-body"><div class="compare-controls">'+worldSelect("compare-a",S.id)+worldSelect("compare-b",T.id)+'<button class="btn" id="align-worlds" '+(same?"disabled":"")+'>Zeit angleichen</button><button class="btn primary" id="both-year">Beide +1 Jahr</button><button class="btn" id="both-five">Beide +5 Jahre</button></div><div class="offline-note">'+(same?"Gleicher Simulationszeitpunkt: "+W.quarter(a.q):"Unterschiedliche Zeitpunkte – vor einem fairen Vergleich angleichen.")+'</div></div></section>'+
+ '<section class="panel" style="margin-top:16px">'+panelHead("Entwicklungsvergleich","Reale Simulationsverläufe",'<select class="map-select" id="compare-metric" aria-label="Vergleichskennzahl">'+opt(METRICS,comparisonMetric)+'</select>')+'<div class="chart-wrap"><canvas id="compare-chart"></canvas></div><div class="chart-legend"><span><i style="background:'+colorFor(S.id)+'"></i>'+escapeHTML(S.name)+'</span><span><i style="background:'+colorFor(T.id)+'"></i>'+escapeHTML(T.name)+'</span></div></section>'+
+ '<section class="panel table-panel">'+panelHead("Kennzahlen",same?"Gleicher Stichtag": "Letzter gemeinsamer Stichtag · "+W.quarter(matched))+'<div class="table-wrap"><table><thead><tr><th>Kennzahl</th><th>'+escapeHTML(S.name)+'</th><th>'+escapeHTML(T.name)+'</th><th>Differenz B − A</th></tr></thead><tbody>'+keys.map(k=>{let m=METRICS[k],x=am||a,y=bm||b,delta=m.val(y)-m.val(x);return '<tr><td>'+m.name+'</td><td>'+m.fmt(x)+'</td><td>'+m.fmt(y)+'</td><td>'+signed(delta,k==="gdp"?2:k==="temp"?3:1)+' '+m.unit+'</td></tr>'}).join("")+'</tbody></table></div></section>'+
+ '<section class="panel table-panel">'+panelHead("Parametervergleich","Aktuell geltende Einstellungen")+'<div class="table-wrap"><table><thead><tr><th>Globale Stellschraube</th><th>'+escapeHTML(S.name)+'</th><th>'+escapeHTML(T.name)+'</th></tr></thead><tbody>'+W.GLOBAL_FIELDS.map(x=>'<tr><td>'+x.name+'</td><td>'+f(S.globals[x.key],1)+x.unit+'</td><td>'+f(T.globals[x.key],1)+x.unit+'</td></tr>').join("")+'</tbody></table></div></section>';
+}
+function model(){return pageHead("Modell & Daten","Wie die simulierte Welt funktioniert")+'<div class="layout equal"><section class="panel">'+panelHead("Simulationskern","Quartalsbasiert · deterministisch")+'<div class="model-copy"><p>18 Wirtschaftsregionen und 306 gerichtete Handelsverbindungen. Jede Region verfügt über einen eigenen makroökonomischen Zustand, Politikhebel und Ressourcenprofil.</p><h3>Wachstum und Inflation</h3><p>Reales Wachstum nähert sich einem Potenzialwert, modifiziert durch Fiskalpolitik, effektiven Leitzins, Technologie, Handel, Energie- und Klimakosten. Der Leitzins wirkt mit Verzögerung. Inflation reagiert auf Nachfrage, Geldpolitik, Zölle und Preisänderungen bei Rohstoffen.</p><h3>Handel</h3><p>Jede Region bestimmt ihre Importnachfrage. Die Verteilung auf Lieferanten erfolgt mit einem Gravitationsmodell aus Wirtschaftsgröße, Entfernung, Wettbewerbsfähigkeit und Ressourcenprofil. Jeder Export ist der Import einer anderen Region.</p><h3>Haushalt</h3><p><code>Schuldenquote(t+1) = [Schuldenquote(t) − Haushaltssaldo / 4] / (1 + nominales Wachstum)^(1/4)</code>. Der Haushaltssaldo umfasst Primärausgaben, Subventionen und modellierte Zinskosten.</p><h3>Klima & Ressourcen</h3><p>Globale Energie- und Nahrungsmittelpreise reagieren auf Nachfrage und Kapazität. CO₂-Ausstoß hängt von Wirtschaftsleistung, Produktivität und Energiemix ab; die Erwärmung wächst proportional zu kumulierten zusätzlichen Emissionen. Klimaschäden beeinflussen Wachstum und Erträge. Dies ist ein stark reduziertes Klimamodell.</p><h3>Modellgrenzen</h3><p>Keine Unternehmen, Wechselkurse, detaillierten Lieferketten oder vollständig kalibrierten Verhaltensgleichungen. Regionen werden aggregiert. Ergebnisse sind hypothetische Modellpfade und keine Prognosen oder Finanzberatung.</p></div></section><section class="panel">'+panelHead("Daten und Annahmen","Ausgangsjahr 2023")+'<div class="model-copy"><h3>Beobachtete Startgrößen</h3><p>Weltbank, World Development Indicators, feste Jahresbasis 2023: nominales BIP in USD, Bevölkerung, reales BIP-Wachstum, Inflation, Arbeitslosigkeit, Bevölkerungswachstum und Importquote. Länder einer Region werden aggregiert; fehlende Werte werden nicht einzeln imputiert, regionale Durchschnitte sind gewichtet. Inflation ist beim Start für Stabilität auf 25 % begrenzt.</p><p><a href="https://data.worldbank.org/" target="_blank" rel="noopener">World Bank Open Data ↗</a></p><h3>Geografie</h3><p>Natural Earth, Admin 0 Countries 1:110m. Öffentlich verfügbare Geodaten; vereinfachte Grenzen. Die Farben repräsentieren Modellregionen und keine politischen Positionen.</p><p><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth ↗</a></p><h3>Synthetische Modellparameter</h3><p>Schulden, Zinsniveau, Steuer- und Ausgabenquoten, Ressourcenprofile, CO₂-Ausstoß, Energiemix, Sektoranteile und Modellkoeffizienten sind plausible illustrative Annahmen, nicht vollständig beobachtete Werte. BIP nach dem Start in konstanten 2023-USD; keine laufende Aktualisierung aus dem Internet.</p><h3>Offline-Modus</h3><p>Die App speichert lokal im Browser (IndexedDB). Beim Wiederöffnen berechnet sie für die zuletzt aktive Welt die verstrichenen Quartale nach dem gewählten Zeitverhältnis, maximal 40 pro Abwesenheit. Inaktive Alternativen warten auf bewusste Simulation. Exportiere regelmäßig deine Welten als JSON.</p></div></section></div>'}
+function render(){
+ renderToken++;renderNav();const main=$("main-content");main.innerHTML=({overview,economy,lab,compare:comparison,model}[page]||overview)();requestAnimationFrame(drawAll);
+}
+function setPage(p){if(!NAV.some(n=>n[0]===p))return;page=p;render();window.scrollTo({top:0,behavior:"instant"})}
+function selectRegion(id,go=false){if(!D.some(d=>d.id===id))return;selected=id;if(go){setPage("economy");return;}render()}
+function switchWorld(id){if(!getS(id))return;stop();db.active=id;db.carry=0;render();saveSoon();}
+function advance(n,toast=false){W.step(A(),n);render();saveSoon();if(toast)notify("Zeitsprung: "+n+" Quartale · "+W.quarter(A().q))}
+function stop(){playing=false;clearInterval(timer);timer=null;if($("play-btn")){$("play-btn").textContent="▶";$("play-btn").setAttribute("aria-label","Simulation starten");$("play-btn").title="Simulation starten"}}
+function start(){if(playing)return;playing=true;renderNav();timer=setInterval(()=>advance(1),Math.max(220,1600/speed))}
+function inputFmt(fld,v){return f(v,Number.isInteger(fld.step)?0:fld.step===.25?2:1)+fld.unit}
+function dialog(html){$("dialog-content").innerHTML=html;if($("dialog").open)$("dialog").close();$("dialog").showModal()}
+function closeDialog(){if($("dialog").open)$("dialog").close()}
+function forkDialog(){if(db.scenarios.length>=8){notify("Maximal 8 Zeitlinien. Entferne eine oder exportiere sie zuerst.");return;}
+ stop();dialog('<h2>Alternative Zeitlinie</h2><p>Kopiere <strong>'+escapeHTML(A().name)+'</strong> im Zustand '+W.quarter(A().q)+'. Alle bisherigen Entwicklungen bleiben unverändert.</p><form id="fork-form"><label for="fork-name">Name</label><input id="fork-name" type="text" required maxlength="45" value="Experiment '+db.scenarios.length+'"><div class="dialog-actions"><button type="button" class="btn" data-close>Abbrechen</button><button type="submit" class="btn primary">Zeitlinie erstellen</button></div></form>');$("fork-name").select();
+}
+function forkNow(name){let parent=A(),id=uid();db.scenarios.push(W.fork(parent,name.trim().slice(0,45)||"Experiment",id));db.active=id;db.carry=0;compareA=parent.id;compareB=id;closeDialog();render();persist();notify("Alternative Zeitlinie erstellt.")}
+function settings(){stop();dialog('<h2>Einstellungen</h2><label for="offline-hours">Offline-Fortschritt der aktiven Welt</label><select id="offline-hours">'+[[0,"Deaktiviert"],[1,"1 Stunde = 1 Quartal"],[6,"6 Stunden = 1 Quartal"],[24,"1 Tag = 1 Quartal"],[168,"1 Woche = 1 Quartal"]].map(([v,n])=>'<option value="'+v+'" '+(db.settings.offlineHours===v?"selected":"")+'>'+n+'</option>').join("")+'</select><p class="offline-note">Beim nächsten Öffnen werden höchstens 40 Quartale nachberechnet. Standard: 1 realer Tag = 1 Quartal.</p><label>Spielstand</label><div class="setting-row"><button class="btn" id="export-btn">Exportieren ↓</button><button class="btn" id="import-btn">Importieren ↑</button><button class="btn" id="rename-btn">Umbenennen</button>'+(db.scenarios.length>1?'<button class="btn danger" id="delete-world">Aktive Welt löschen</button>':"")+'<button class="btn danger" id="reset-all">Alles zurücksetzen</button></div><p>Das Löschen von Browserdaten kann deine Spielstände entfernen. JSON-Exporte sichern die Welt unabhängig vom Gerät.</p><div class="dialog-actions"><button class="btn primary" data-close>Fertig</button></div>')}
+function exportSave(){const blob=new Blob([JSON.stringify(db,null,2)],{type:"application/json"}),u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download="world-systems-lab-"+new Date().toISOString().slice(0,10)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);notify("Spielstand exportiert.")}
+function renameDialog(){dialog('<h2>Zeitlinie umbenennen</h2><form id="rename-form"><label for="rename-input">Name</label><input id="rename-input" type="text" maxlength="45" required value="'+escapeHTML(A().name)+'"><div class="dialog-actions"><button class="btn" type="button" data-close>Abbrechen</button><button class="btn primary">Speichern</button></div></form>')}
+function confirmAction(title,msg,action){dialog('<h2>'+title+'</h2><p>'+msg+'</p><div class="dialog-actions"><button class="btn" type="button" data-close>Abbrechen</button><button class="btn danger" id="confirmed-action">Bestätigen</button></div>');$("confirmed-action").onclick=()=>{closeDialog();action();}}
+function bindStatic(){
+ document.addEventListener("click",e=>{
+  let b=e.target.closest("button,[data-sort],tr[data-region]");if(!b)return;
+  if(b.hasAttribute("data-close")){closeDialog();return}
+  if(b.dataset.page){setPage(b.dataset.page);return}
+  if(b.dataset.world){switchWorld(b.dataset.world);return}
+  if(b.dataset.region){selectRegion(b.dataset.region);return}
+  if(b.dataset.sort){let key=b.dataset.sort;sort={key,dir:sort.key===key?-sort.dir:(key==="name"?1:-1)};$("economy-table").innerHTML=tableHTML(A());return}
+  if(b.dataset.zoom){let v=b.dataset.zoom;if(v==="reset"){zoom=1;center=[0,12]}else{zoom=W.clamp(zoom*(v==="in"?1.5:1/1.5),1,5);if(zoom>1){let d=W.byId[selected];center=[d.lon,d.lat]}}drawMap();return}
+  if(b.dataset.preset!==undefined){let p=PRESETS[Number(b.dataset.preset)];for(const [k,v]of Object.entries(p[2]))W.global(A(),k,v);render();saveSoon();notify(p[0]+" aktiviert.");return}
+  switch(b.id){
+   case "play-btn":playing?stop():start();break;
+   case "step-btn":advance(1);break;case "year-btn":advance(4,true);break;
+   case "fork-side":case "fork-lab":case "fork-compare":forkDialog();break;
+   case "settings-btn":settings();break;
+   case "reset-policy":R().policy=W.defPolicy(W.byId[selected]);W.log(A(),W.byId[selected].short+" · Politik auf Startwerte zurückgesetzt.");render();saveSoon();break;
+   case "reset-globals":A().globals={...W.GLOBAL_DEFAULT};W.log(A(),"Globale Parameter auf Startwerte zurückgesetzt.");render();saveSoon();break;
+   case "align-worlds":{let a=getS(compareA),b=getS(compareB);if(!a||!b)break;if(a.q<b.q)W.step(a,b.q-a.q);else W.step(b,a.q-b.q);render();saveSoon();notify("Zeitlinien angeglichen.");break}
+   case "both-year":case "both-five":{let a=getS(compareA),b=getS(compareB);if(!a||!b||a.id===b.id)break;const n=b.id===a.id?0:b.id&&e.target.closest("button").id==="both-five"?20:4;W.step(a,n);W.step(b,n);render();saveSoon();notify("Beide Welten "+n+" Quartale weiterentwickelt.");break}
+   case "export-btn":exportSave();break;
+   case "import-btn":$("import-file").click();break;
+   case "rename-btn":renameDialog();break;
+   case "delete-world":confirmAction("Zeitlinie löschen?","Die aktive Welt <strong>"+escapeHTML(A().name)+"</strong> wird dauerhaft aus diesem Browser gelöscht.",()=>{db.scenarios=db.scenarios.filter(s=>s.id!==db.active);db.active=db.scenarios[0].id;compareA=db.active;compareB=db.scenarios[1]?.id||null;render();persist()});break;
+   case "reset-all":confirmAction("Alle Welten zurücksetzen?","Alle Zeitlinien und Experimente werden gelöscht. Exportiere vorher deinen Spielstand, falls du ihn behalten möchtest.",()=>{db={version:1,scenarios:[W.create()],active:"base",settings:{offlineHours:24},savedAt:Date.now(),carry:0};compareA="base";compareB=null;render();persist();notify("Neue Basiswelt erstellt.")});break;
+  }
+ });
+ document.addEventListener("submit",e=>{if(e.target.id==="fork-form"){e.preventDefault();forkNow($("fork-name").value)}else if(e.target.id==="rename-form"){e.preventDefault();A().name=$("rename-input").value.trim().slice(0,45)||A().name;closeDialog();render();persist();}});
+ document.addEventListener("input",e=>{let t=e.target;if(t.dataset.scope){if(playing)stop();let fields=t.dataset.scope==="global"?W.GLOBAL_FIELDS:W.POLICY_FIELDS,field=fields.find(x=>x.key===t.dataset.key);$("value-"+t.dataset.scope+"-"+field.key).textContent=inputFmt(field,Number(t.value))}else if(t.id==="table-search"){search=t.value;$("economy-table").innerHTML=tableHTML(A())}});
+ document.addEventListener("change",e=>{let t=e.target;if(t.dataset.scope){if(t.dataset.scope==="global")W.global(A(),t.dataset.key,+t.value);else W.policy(A(),selected,t.dataset.key,+t.value);saveSoon();render();return}
+ switch(t.id){case "mobile-scenarios":switchWorld(t.value);break;case "speed-select":speed=+t.value;if(playing){stop();start()}break;case "map-metric":mapMetric=t.value;drawMap();if($("economy-table"))$("economy-table").innerHTML=tableHTML(A());break;case "chart-metric":chartMetric=t.value;drawAll();break;case "compare-metric":comparisonMetric=t.value;drawAll();break;case "region-select":selectRegion(t.value);break;case "compare-a":compareA=t.value;if(compareB===compareA)compareB=db.scenarios.find(x=>x.id!==compareA)?.id;render();break;case "compare-b":compareB=t.value;if(compareA===compareB)compareA=db.scenarios.find(x=>x.id!==compareB)?.id;render();break;case "offline-hours":db.settings.offlineHours=+t.value;db.carry=0;persist();break;case "import-file":importSave(t);break;}
+ });
+ document.addEventListener("visibilitychange",()=>{if(document.hidden){stop();hiddenAt=Date.now();persist()}else if(hiddenAt){const n=catchup(hiddenAt);hiddenAt=null;if(n){render();notify(n+" Quartale Offline-Fortschritt.")}persist()}});
+ window.addEventListener("pagehide",()=>{persist()});window.addEventListener("resize",()=>requestAnimationFrame(drawAll));
+}
+async function importSave(input){let file=input.files[0];input.value="";if(!file)return;try{if(file.size>35e6)throw Error("Datei zu groß");let parsed=valid(JSON.parse(await file.text()));confirmAction("Spielstand importieren?","Der importierte Spielstand ersetzt alle aktuell gespeicherten Zeitlinien.",()=>{stop();db=parsed;db.savedAt=Date.now();db.carry=0;compareA=db.scenarios[0].id;compareB=db.scenarios[1]?.id;render();persist();notify("Spielstand importiert.")});}catch(e){notify("Import fehlgeschlagen: "+e.message)}}
+function mix(a,b,x){x=W.clamp(x,0,1);return "rgb("+a.map((v,i)=>Math.round(v+(b[i]-v)*x)).join(",")+")"}
+function mapBounds(metric){let vals=A().regions.map(metric.val);return [Math.min(...vals),Math.max(...vals)]}
+function mapColor(r,metric){let [lo,hi]=mapBounds(metric),v=metric.val(r);if(metric.div){let max=Math.max(Math.abs(lo),Math.abs(hi),.1);return v<0?mix([231,240,234],[175,88,72],-v/max):mix([231,240,234],[19,106,98],v/max)}
+ let z=metric.log?(Math.log(Math.max(.01,v))-Math.log(Math.max(.01,lo)))/Math.max(.00001,Math.log(Math.max(.01,hi))-Math.log(Math.max(.01,lo))):(v-lo)/Math.max(.00001,hi-lo);
+ return z<.5?mix([218,234,228],[132,191,180],z*2):mix([132,191,180],[24,103,99],(z-.5)*2);
+}
+function canvasSetup(c){if(!c)return null;let rect=c.getBoundingClientRect();if(!rect.width||!rect.height)return null;let dpr=Math.min(2,window.devicePixelRatio||1);c.width=Math.round(rect.width*dpr);c.height=Math.round(rect.height*dpr);let ctx=c.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);return {ctx,w:rect.width,h:rect.height,dpr}}
+function drawMap(){
+ const c=$("world-map");if(!c)return;const set=canvasSetup(c);if(!set)return;const {ctx,w,h,dpr}=set;
+ const m=MAPS[mapMetric],s=A(),[lo,hi]=mapBounds(m);
+ const scale=Math.min((w-18)/360,(h-20)/148)*zoom;
+ const P=(lon,lat)=>[w/2+(lon-(zoom===1?0:center[0]))*scale,h/2-(lat-(zoom===1?12:center[1]))*scale];
+ ctx.clearRect(0,0,w,h);ctx.fillStyle="#edf5f5";ctx.fillRect(0,0,w,h);
+ ctx.strokeStyle="#dceae9";ctx.lineWidth=.6;ctx.setLineDash([2,4]);for(let lat=-60;lat<=80;lat+=20){let p=P(-180,lat);ctx.beginPath();ctx.moveTo(p[0],p[1]);ctx.lineTo(...P(180,lat));ctx.stroke()}for(let lon=-180;lon<=180;lon+=30){ctx.beginPath();ctx.moveTo(...P(lon,-60));ctx.lineTo(...P(lon,84));ctx.stroke()}ctx.setLineDash([]);
+ const lookup=Object.fromEntries(s.regions.map(r=>[r.id,r]));
+ mapPaths=[];let selectedPaths=[];
+ for(const [id,name,polys] of GEOGRAPHY){
+  const r=lookup[id];if(!r)continue;let path=new Path2D();
+  for(let poly of polys){let p=P(...poly[0]);path.moveTo(...p);for(let i=1;i<poly.length;i++)path.lineTo(...P(...poly[i]));path.closePath();}
+  ctx.fillStyle=mapColor(r,m);ctx.fill(path);ctx.lineWidth=zoom>1?.8:.45;ctx.strokeStyle="#f2f8f6";ctx.stroke(path);mapPaths.push({path,id,name});if(id===selected)selectedPaths.push(path);
+ }
+ for(let path of selectedPaths){ctx.strokeStyle="#173f46";ctx.lineWidth=zoom>1?1.8:1;ctx.stroke(path)}
+ if(mapMetric==="flows"){
+  let t=W.tradeCalc(s).flows.filter(x=>x.from===selected||x.to===selected).sort((a,b)=>b.value-a.value).slice(0,9),max=t[0]?.value||1;
+  for(let x of t){let a=W.byId[x.from],b=W.byId[x.to],u=P(a.lon,a.lat),v=P(b.lon,b.lat),dx=v[0]-u[0],dy=v[1]-u[1];ctx.beginPath();ctx.moveTo(...u);ctx.quadraticCurveTo((u[0]+v[0])/2-dy*.18,(u[1]+v[1])/2+dx*.18,...v);ctx.strokeStyle=x.from===selected?"#177c71bc":"#ba7843b8";ctx.lineWidth=.8+3*x.value/max;ctx.stroke()}
+  for(let x of [selected,...new Set(t.flatMap(z=>[z.from,z.to]))]){let d=W.byId[x],p=P(d.lon,d.lat);ctx.beginPath();ctx.arc(...p,3,0,Math.PI*2);ctx.fillStyle=x===selected?"#143b47":"#3f827b";ctx.fill();}
+ }
+ // Show selected region's label at its economic centroid, with contrast.
+ let loc=W.byId[selected],p=P(loc.lon,loc.lat),label=loc.short;
+ if(p[0]>7&&p[0]<w-7&&p[1]>7&&p[1]<h-7){ctx.font="600 10px system-ui";let width=ctx.measureText(label).width+11;ctx.fillStyle="#173f46";ctx.beginPath();ctx.roundRect(p[0]-width/2,p[1]-9,width,18,4);ctx.fill();ctx.fillStyle="#fff";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(label,p[0],p[1]);}
+ $("map-range").innerHTML='<span class="legend-ramp"><span>'+m.fmt(lo)+'</span><span class="ramp" '+(m.div?'style="background:linear-gradient(90deg,#af5848,#e7f0ea,#136a62)"':"")+'></span><span>'+m.fmt(hi)+'</span></span>';
+ function pick(ev){let rc=c.getBoundingClientRect(),x=(ev.clientX-rc.left)*dpr,y=(ev.clientY-rc.top)*dpr;for(let i=mapPaths.length-1;i>=0;i--)if(ctx.isPointInPath(mapPaths[i].path,x,y))return mapPaths[i];return null}
+ c.onmousemove=ev=>{let item=pick(ev),tip=$("map-tip");if(!tip)return;if(!item){tip.style.display="none";return}let r=lookup[item.id],rect=c.getBoundingClientRect();tip.textContent=item.name+" · "+m.fmt(m.val(r));tip.style.display="block";tip.style.left=W.clamp(ev.clientX-rect.left,65,w-65)+"px";tip.style.top=Math.max(ev.clientY-rect.top,37)+"px"};
+ c.onmouseleave=()=>{if($("map-tip"))$("map-tip").style.display="none"};
+ c.onclick=ev=>{let item=pick(ev);if(item)selectRegion(item.id)};
+}
+function niceStep(span){let raw=Math.max(.000001,span)/4,p=Math.pow(10,Math.floor(Math.log10(raw))),v=raw/p;return (v<1.6?1:v<3.5?2:v<7.5?5:10)*p}
+function chart(id,series,unit=""){const c=$(id);if(!c)return;const set=canvasSetup(c);if(!set)return;const {ctx,w,h}=set;let pts=series.flatMap(s=>s.points).filter(p=>Number.isFinite(p.y)&&Number.isFinite(p.x));if(!pts.length)return;
+ let x0=Math.min(...pts.map(x=>x.x)),x1=Math.max(...pts.map(x=>x.x));if(x0===x1){x0-=1;x1+=1}
+ let y0=Math.min(...pts.map(x=>x.y)),y1=Math.max(...pts.map(x=>x.y));let delta=Math.max(y1-y0,.04*Math.max(Math.abs(y0),Math.abs(y1),1));let tick=niceStep(delta*1.25);y0=Math.floor((y0-delta*.10)/tick)*tick;y1=Math.ceil((y1+delta*.10)/tick)*tick;if(y1===y0)y1+=tick;
+ const pad={l:50,r:13,t:12,b:26},cw=w-pad.l-pad.r,ch=h-pad.t-pad.b;
+ if(cw<1||ch<1)return;const X=x=>pad.l+(x-x0)/(x1-x0)*cw,Y=y=>pad.t+(y1-y)/(y1-y0)*ch;
+ ctx.clearRect(0,0,w,h);ctx.font="10px system-ui";ctx.textBaseline="middle";ctx.lineWidth=1;ctx.textAlign="right";
+ let dec=tick<.01?3:tick<.1?2:tick<1?1:0;
+ for(let v=y0,i=0;v<=y1+tick*.1&&i<12;v+=tick,i++){let py=Y(v);ctx.strokeStyle="#e1eaea";ctx.beginPath();ctx.moveTo(pad.l,py);ctx.lineTo(w-pad.r,py);ctx.stroke();ctx.fillStyle="#71868b";ctx.fillText(f(v,dec),pad.l-6,py)}
+ ctx.textAlign="center";ctx.textBaseline="top";let count=w<420?3:5;
+ for(let i=0;i<count;i++){let q=Math.round(x0+(x1-x0)*i/(count-1));if(q<0)continue;let px=X(q);ctx.fillStyle="#71868b";let dt=W.quarter(q).split(" · ");ctx.fillText((x1-x0<=8?dt[0].slice(2)+" "+dt[1]:dt[0]),px,h-pad.b+7)}
+ ctx.fillStyle="#71868b";ctx.textAlign="left";ctx.textBaseline="top";if(unit)ctx.fillText(unit,1,1);
+ for(let s of series){let points=s.points.filter(p=>Number.isFinite(p.y)&&Number.isFinite(p.x));if(!points.length)continue;ctx.strokeStyle=s.color;ctx.fillStyle=s.color;ctx.lineWidth=s.dash?1.8:2.3;ctx.setLineDash(s.dash?[5,4]:[]);ctx.beginPath();points.forEach((p,i)=>{i?ctx.lineTo(X(p.x),Y(p.y)):ctx.moveTo(X(p.x),Y(p.y))});ctx.stroke();ctx.setLineDash([]);let last=points[points.length-1];ctx.beginPath();ctx.arc(X(last.x),Y(last.y),3.2,0,Math.PI*2);ctx.fill()}
+}
+function historyPoints(history,m,id){return history.map(x=>({x:x.q,y:m.val(id?x.regions[id]:x)}))}
+function projection(s,n){let next=W.clone(s);W.step(next,n);return next.history.filter(x=>x.q>=s.q)}
+function drawAll(){drawMap();let s=A(),h=s.history;
+ if($("main-chart")){let m=METRICS[chartMetric];chart("main-chart",[{color:"#178779",points:historyPoints(h,m)},{color:"#89b7b0",dash:true,points:historyPoints(projection(s,8),m)}],m.unit)}
+ if($("region-chart1")){chart("region-chart1",[{color:"#178779",points:historyPoints(h,METRICS.gdp,selected)},{color:"#89b7b0",dash:true,points:historyPoints(projection(s,8),METRICS.gdp,selected)}],"Bio. $")}
+ if($("region-chart2")){chart("region-chart2",[{color:"#178779",points:historyPoints(h,METRICS.inflation,selected)},{color:"#c27b3f",points:historyPoints(h,METRICS.unemployment,selected)}],"%")}
+ if($("lab-chart")){let m=METRICS.gdp;chart("lab-chart",[{color:"#178779",points:historyPoints(h.slice(-16),m)},{color:"#89b7b0",dash:true,points:historyPoints(projection(s,20),m)}],m.unit)}
+ if($("compare-chart")){let a=getS(compareA),b=getS(compareB),m=METRICS[comparisonMetric];if(a&&b)chart("compare-chart",[{color:colorFor(a.id),points:historyPoints(a.history,m)},{color:colorFor(b.id),points:historyPoints(b.history,m)}],m.unit)}
+}
+boot();
