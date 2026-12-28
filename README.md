@@ -29,3 +29,14 @@ Siehe [MODEL.md](MODEL.md). Die Anwendung ist ein illustratives Bildungsspiel, k
 - `app.js`: Benutzeroberfläche, Diagramme, Szenarien und lokale Persistenz.
 - `style.css`, `index.html`: Responsive Darstellung.
 - `manifest.webmanifest`, `sw.js`: Offline-fähige PWA.
+
+## App-Updates
+
+Die App prüft beim Start, beim Wiederöffnen und beim Wechsel zu einer Internetverbindung die **bereitgestellte** GitHub-Pages-Version per `version.json` (ohne Cache) und sucht nach einem neuen Service Worker. Ein verfügbares Update wird angezeigt und lässt sich über Einstellungen → App-Version laden. Der Spielstand wird vor der Aktualisierung gesichert und bleibt in derselben IndexedDB. Der Browser kann ein bereits vollständig vorbereitetes Update automatisch aktivieren, wenn keine App-Instanz mehr geöffnet ist.
+
+Bei **jedem App-Release** vor dem Push die Version mit `node scripts/release.cjs 1.2.0 "Kurzbeschreibung"` erhöhen. Damit stimmen Asset-URLs, Cache, Service Worker und Versionsdatei überein. Das prüft veröffentlichte Releases, nicht unveröffentlichte Repository-Commits. Die App bleibt bis zur Aktivierung eines neuen Workers auf ihrem konsistenten installierten App-Shell-Cache.
+
+## Tests
+
+- `node tests/model.test.cjs` – Simulationsmodell und Bilanzidentität.
+- `python tests/ui.test.py` – mobile Oberfläche, DOM-/Scrollstabilität, Tooltip, aktualisierte Spielstände und Offline-Reload; erfordert Python Playwright mit Chromium (optional `CHROMIUM_PATH`).

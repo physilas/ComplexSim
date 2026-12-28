@@ -1,0 +1,120 @@
+"""Mobile-layout, live-update, tooltip, PWA update, and offline regression test.
+
+Requires Python Playwright and a Chromium install:
+  python -m pip install playwright
+  python -m playwright install chromium
+  python tests/ui.test.py
+Set CHROMIUM_PATH to use an existing executable.
+"""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+def run(root, port):
+    version = json.loads((root / "version.json").read_text())["version"]
+    major, minor, patch = (int(x) for x in version.split("."))
+    next_version = f"{major}.{minor}.{patch+1}"
+    with sync_playwright() as p:
+        launch = dict(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage"])
+        if os.environ.get("CHROMIUM_PATH"):
+            launch["executable_path"] = os.environ["CHROMIUM_PATH"]
+        browser = p.chromium.launch(**launch)
+        context = browser.new_context(viewport={"width":393,"height":852},device_scale_factor=3,is_mobile=True,has_touch=True)
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(f"http://127.0.0.1:{port}/")
+        page.wait_for_selector("#world-map")
+        assert page.locator("#chart-current-scope").inner_text() == "Gesamte Welt"
+        page.select_option("#map-metric", "trade")
+        page.select_option("#chart-scope", "region")
+        page.select_option("#chart-metric", "debt")
+        assert page.locator("#chart-current-scope").inner_text() == "Europäische Union"
+        expected = page.locator("#region-live .metric-list div").filter(has_text="Staatsschulden / BIP").locator("dd").inner_text()
+        assert page.locator("#chart-current-value").inner_text() == expected
+        page.evaluate('window._nodes = Object.fromEntries(["main-content","map-metric","chart-metric","chart-scope","world-map","region-live","mobile-scenarios","speed-select","economy-table"].map(id=>[id,document.getElementById(id)]))')
+        page.locator("#play-btn").click()
+        page.evaluate('document.getElementById("region-live").scrollIntoView({block:"center"})')
+        page.wait_for_timeout(200)
+        before = page.evaluate('({scroll:scrollY,y:document.getElementById("region-live").getBoundingClientRect().top})')
+        page.wait_for_timeout(3700)
+        after = page.evaluate('({scroll:scrollY,y:document.getElementById("region-live").getBoundingClientRect().top,ids:Object.entries(_nodes).every(([id,n])=>n===document.getElementById(id)),metric:document.getElementById("map-metric").value})')
+        assert after["ids"] and after["metric"] == "trade"
+        assert abs(after["scroll"]-before["scroll"]) < 2 and abs(after["y"]-before["y"]) < 2, (before,after)
+        page.locator("#map-metric").focus()
+        page.wait_for_timeout(1900)
+        assert page.evaluate('document.activeElement?.id==="map-metric" && _nodes["map-metric"]===document.getElementById("map-metric")')
+        print("Stable scroll position, DOM identity, and select focus")
+        page.locator("#world-map").scroll_into_view_if_needed()
+        box = page.locator("#world-map").bounding_box()
+        scale = min((box["width"]-18)/360,(box["height"]-20)/148)
+        page.locator("#world-map").tap(position={"x":box["width"]/2-100*scale,"y":box["height"]/2-(40-12)*scale})
+        page.wait_for_timeout(250)
+        assert "USA" in page.locator("#map-tip").inner_text()
+        assert page.locator("#chart-current-scope").inner_text() == "USA"
+        assert page.locator("#map-tip").evaluate("e=>e.classList.contains('visible')")
+        page.wait_for_timeout(1450)
+        assert page.locator("#map-tip").evaluate("e=>e.classList.contains('visible')")
+        page.wait_for_timeout(1700)
+        assert not page.locator("#map-tip").evaluate("e=>e.classList.contains('visible')")
+        print("Pinned tooltip stays visible through ticks and fades after 3s")
+        page.locator("#play-btn").click()
+        page.locator("#mobile-nav [data-page=economy]").click()
+        page.evaluate('window._policy=document.getElementById("policy-rate")')
+        page.locator("#play-btn").click()
+        page.wait_for_timeout(1900)
+        assert page.evaluate('_policy===document.getElementById("policy-rate")')
+        page.locator("#play-btn").click()
+        page.locator("#mobile-nav [data-page=overview]").click()
+        page.locator("#step-btn").click()
+        date = page.locator("#date-label").inner_text()
+        page.wait_for_function("navigator.serviceWorker.controller !== null", timeout=15000)
+        page.locator("#settings-btn").click()
+        page.wait_for_function('document.getElementById("update-status").textContent.includes("neuesten Stand")',timeout=15000)
+        subprocess.run(["node","scripts/release.cjs",next_version,"Test-release"],cwd=root,check=True)
+        page.locator("#check-update").click()
+        page.wait_for_function('(v)=>document.getElementById("update-status").textContent.includes(v)',arg=next_version,timeout=20000)
+        assert page.locator("#install-update").is_visible()
+        assert page.locator("#update-badge").is_visible()
+        # Defer now, then reopen settings and install.
+        page.locator("#dialog-content button[data-close]").click()
+        assert page.locator("#update-badge").is_visible()
+        page.locator("#update-badge").click()
+        page.locator("#install-update").click()
+        page.wait_for_function('document.querySelector("#world-map") && !document.getElementById("dialog").open',timeout=35000)
+        page.locator("#settings-btn").click()
+        assert page.locator(".update-version-row strong").inner_text() == "v"+next_version
+        assert page.locator("#date-label").inner_text() == date
+        page.locator("#dialog-content button[data-close]").click()
+        context.set_offline(True)
+        page.reload()
+        page.wait_for_selector("#world-map")
+        assert page.locator("#date-label").inner_text() == date
+        assert not errors, errors
+        print("Update detection, deferral, installation, saved simulation date, and offline reload verified")
+        browser.close()
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "app"
+        shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns(".git","__pycache__"))
+        server = ThreadingHTTPServer(("127.0.0.1",0),partial(QuietHandler,directory=str(root)))
+        thread = threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        try:
+            run(root,server.server_address[1])
+        finally:
+            server.shutdown()
+            server.server_close()
