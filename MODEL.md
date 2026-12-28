@@ -1,4 +1,4 @@
-# Modellbeschreibung (v1.0)
+# Modellbeschreibung (v1.2)
 
 ## Daten
 
@@ -28,7 +28,7 @@ Natural Earth Admin 0 Countries 1:110m, Public Domain. https://www.naturalearthd
 
 ### Modellannahmen
 
-Zins, Schuldenquote, Steuerquote, Primärausgaben, Energiemix, Ressourcenprofile, Emissionen, Sektoranteile und Modellkoeffizienten sind illustrativ. Keine vollständig kalibrierten realen Daten. V1 bildet keine Wechselkurse, Unternehmen, detaillierte mikroökonomische Entscheidungen, politischen Akteure oder expliziten Finanzmärkte ab.
+Zins, Schuldenquote, Steuerquote, Primärausgaben, Energiemix, Ressourcenprofile, Emissionen, Sektoranteile und Modellkoeffizienten sind illustrativ. Keine vollständig kalibrierten realen Daten. Keine Wechselkurse, Unternehmen oder detaillierte Mikroökonomie. Die Finanzmärkte sind seit v1.2 aggregiert modelliert.
 
 ## Dynamik
 
@@ -36,7 +36,17 @@ Zeitschritt ein Quartal. Reales Jahres-BIP in konstanten 2023-US-Dollar wird mit
 
 Bilateraler Handel: jährliches Importbudget eines Ziels = BIP × Offenheit × exp(−(Zoll+globale Friktion)/90) × begrenzter Nachfragefaktor. Das Budget wird proportional zu Gewichten aus Quadratwurzel des Lieferanten-BIP, Produktions-/Ressourcenprofil, inverser geografischer Entfernung und Wettbewerbsfähigkeit auf alle anderen Regionen verteilt. Summierte Exporte = summierte Importe, bis auf Rundungsfehler.
 
-Staatsfinanzen: primärer Haushaltssaldo = Einnahmenquote − Primärausgabenquote − Investitionsförderung − Energiewendeaufwand. Zinskosten hängen von wirksamem Leitzins und Schuldenquote ab. Schuldenquote wird mit dem Modellbudget und nominalem Wachstum fortgeschrieben.
+## Staatsfinanzen (v1.2)
+
+Bestände und Flüsse in nominalen Modell-Mrd.-USD (kein Wechselkursmodell). Nominales Jahres-BIP = reales BIP × Preisindex/100. Einnahmen und Ausgaben pro Quartal basieren auf dem nominalen Jahres-BIP zu Quartalsbeginn / 4. In der UI werden diese Flüsse annualisiert, Bestände sind Stichtagswerte.
+
+- Primärausgaben werden mit relativen Gewichten auf Sozialleistungen, Gesundheit, Bildung/Forschung, Infrastruktur, Verteidigung und Verwaltung/Sonstiges verteilt. Investitionsförderung und Energiewende sind zusätzliche Ausgaben. Bildung, Gesundheit, Infrastruktur und Sozialleistungen verändern Produktivitäts-/Nachfrageimpulse mit abnehmenden Grenzerträgen.
+- Startbestand aus bisheriger Schuldenquote, 28 gleich große Fälligkeitskohorten und modellierter Kupon. Neuemissionen: 15 % mit 1, 35 % mit 3 und 50 % mit 7 Jahren Laufzeit; feste Kupons, leicht laufzeitabhängig. Fällige Anleihen werden abgelöst; Nettoüberschüsse tilgen vorzeitig oder erhöhen die Liquiditätsreserve. Kuponzahlungen basieren auf dem **Anfangsbestand**. Der Marktzins beeinflusst nur neu ausgegebene Anleihen. Die Gläubigerbestände werden je Emittent über Laufzeiten gepoolt; keine individuellen Wertpapierkurse.
+- Jede Anleihe ist zugleich Forderung einer der 18 Regionen und eines von fünf Gläubigertypen. Die Neuemissionen nutzen eine heimische Präferenz und ausländische Wirtschafts-/Risikogewichte. Tilgungen und Zinsen werden anteilig an die gepoolten Gläubiger verteilt. Summe Forderungen = Summe Verbindlichkeiten; gezahlte = empfangene Zinsen. Nominalschuldänderung = Defizit + Änderung Liquiditätsreserve (bis auf Rundung). Kein willkürlicher Schuldendeckel.
+- Haushaltsbesitz: reine Modellschätzung über Direktbestand aller Anleihen relativ zum nominalen BIP der Gläubigerregion; angenommener typischer Direktbestand mindestens 60 % des Jahres-BIP pro Kopf, modellierte Beteiligung maximal 65 % der gesamten Bevölkerung. Indirekter Besitz über Fonds und Versicherungen ist nicht enthalten. Die Verteilung ist **nicht** aus realen Investorendaten kalibriert.
+- Alte Spielstände: Finanzbestände entstehen zum aktuellen Simulationszeitpunkt aus der gespeicherten Schuldenquote, ohne rückwirkende Erfindung von Gläubigerverläufen. Bisherige Historien bleiben erhalten; neue Finanzzeitreihen starten ab dem nächsten Quartal. Initiale Haushaltsflüsse sind Schätzungen.
+- In v1.2 ist Refinanzierung noch automatisch möglich; Finanzierungskrisen, Kreditlimite und Umschuldungen folgen in v1.3. Gläubigervermögen ist noch kein vollständiges Haushalts-/Bankenbilanzmodell.
+
 
 Globales Energiepreisziel folgt dem Verhältnis von fossiler Nachfrage zu Förderkapazität (Potenz 0,78) plus CO₂-Kosten. Nahrungsmittelpreisziel folgt Bevölkerung relativ zur Agrarproduktivität, reduziert um Klimaschäden. Beide Preise haben Anpassungsverzögerungen. Saubere Energie wächst in Abhängigkeit von Investitionsaufwand, CO₂-Preis und Energiepreis. Emissionen hängen vom realen BIP, dem fossilen Anteil und der Produktivität ab.
 

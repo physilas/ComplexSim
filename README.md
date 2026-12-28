@@ -40,3 +40,6 @@ Bei **jedem App-Release** vor dem Push die Version mit `node scripts/release.cjs
 
 - `node tests/model.test.cjs` – Simulationsmodell und Bilanzidentität.
 - `python tests/ui.test.py` – mobile Oberfläche, DOM-/Scrollstabilität, Tooltip, aktualisierte Spielstände und Offline-Reload; erfordert Python Playwright mit Chromium (optional `CHROMIUM_PATH`).
+
+## Version 1.2
+Neuer Arbeitsbereich **Finanzen**: Staatsbudget, Gewichte der Primärausgaben, feste Kupons, Laufzeiten, nominale Anleihenbestände, Gläubigerregionen/-typen, Zinsströme und modellierter direkter Haushaltsbesitz. Alte Spielstände werden beim Öffnen erweitert. Details und Annahmen in [MODEL.md](MODEL.md). Finanztests: `node tests/finance.test.cjs`.

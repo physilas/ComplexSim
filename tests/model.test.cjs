@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-global.window=global;require("../data.js");require("../model.js");
+global.window=global;require("../data.js");require("../finance.js");require("../model.js");
 const W=global.WSL;
 const base=W.create(), initial=W.aggregate(base);
 assert.equal(base.regions.length,18);
