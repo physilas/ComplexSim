@@ -6,15 +6,20 @@ const D=G.REGIONS, ids=D.map(d=>d.id), idx=Object.fromEntries(ids.map((id,i)=>[i
 const clamp=(x,l,h)=>Math.max(l,Math.min(h,x)), sum=a=>a.reduce((x,y)=>x+y,0);
 const TYPES=["Privathaushalte (direkt)","Geschäftsbanken","Fonds & Versicherungen","Zentralbanken","Staatliche Institutionen"];
 const BUDGET=[
- ["social","Sozialleistungen",32,"#147f76"],["health","Gesundheit",18,"#457d90"],
- ["education","Bildung & Forschung",14,"#7ab6a8"],["infra","Infrastruktur",9,"#d1a353"],
+ ["social","Sozialleistungen",19,"#147f76"],["pension","Renten",13,"#658f9e"],["health","Gesundheit",18,"#457d90"],
+ ["education","Bildung",10,"#7ab6a8"],["research","Forschung",4,"#9d87c4"],["infra","Infrastruktur",9,"#d1a353"],
  ["defense","Verteidigung",7,"#8b9a73"],["admin","Verwaltung & Sonstiges",20,"#8a9ca5"]
 ];
 const nominal=r=>r.gdp*r.priceLevel/100;
 const total=f=>sum(f.cohorts.map(c=>c.p));
 const coupon=f=>sum(f.cohorts.map(c=>c.p*c.rate/100/4));
 const zero=()=>D.map(()=>TYPES.map(()=>0));
-const initialWeights=()=>Object.fromEntries(BUDGET.map(([k,,v])=>[k,v]));
+const initialWeights=r=>{
+ let weights=Object.fromEntries(BUDGET.map(([k,,v])=>[k,v]));const v=r&&G.WSL_STRUCTURE_DATA?.[r.id]?.values;
+ if(v){const pension=clamp(v.old/100*33/Math.max(1,r.policy.spend)*100,4,36),defense=clamp(v.military/Math.max(1,r.policy.spend)*100,2,25);const rest=(100-pension-defense)/80;
+  for(const k of Object.keys(weights))weights[k]=k==="pension"?pension:k==="defense"?defense:weights[k]*rest;}
+ return weights;
+};
 function shares(weights){let t=sum(BUDGET.map(([k])=>weights[k]));return Object.fromEntries(BUDGET.map(([k,,v])=>[k,t?weights[k]/t:v/100]));}
 function yieldRate(r,eff=r.effRate){return clamp(.55*eff+.7+.012*Math.max(0,r.debt-80)+7*(r.gov?.stress||0),.2,35);}
 function allocation(s,r){
@@ -48,12 +53,12 @@ function snapshot(s,r,trade){
  let f=r.finance,n=nominal(r)/4,p=total(f),interest=coupon(f),expenses=expensePlan(r,n);
  let interestTo=f.holdings.map(row=>row.map(x=>p?interest*x/p:0));
  const customs=G.WSLTrade?(trade?.customs?.[r.id]??r.customs??0)*r.priceLevel/100/4:0;
- const otherReceipts=n*Math.max(0,r.policy.tax-(G.WSLTrade?(r.customsRef||0):0))/100;
+ const otherReceipts=n*Math.max(0,r.policy.tax*(G.WSLStructure?.taxFactor(r)||1)-(G.WSLTrade?(r.customsRef||0):0))/100;
  return {q:s.q,gdp:n*4,receipts:otherReceipts+customs,customs,otherReceipts,expenses,interest,interestTo,principal:0,issued:0,repaid:0,opening:p,closing:p,cashChange:0,initial:true,marketYield:yieldRate(r)};
 }
 function initialize(s,r){
  let p=Math.max(0,r.debt)*nominal(r)/100,rate=yieldRate(r);
- let f={startQ:s.q,weights:initialWeights(),cohorts:[],holdings:allocation(s,r).map(row=>row.map(x=>x*p)),cash:0,last:null};
+ let f={startQ:s.q,weights:initialWeights(r),cohorts:[],holdings:allocation(s,r).map(row=>row.map(x=>x*p)),cash:0,last:null};
  for(let i=1;i<=28;i++)addIssue(f,p/28,rate,s.q+i);
  r.finance=f;f.last=snapshot(s,r);r.debt=p/nominal(r)*100;r.balance=balance(f.last);return f;
 }
@@ -66,7 +71,14 @@ function valid(f,q){
  [...BUDGET.map(x=>x[0]),"invest","transition"].every(k=>Number.isFinite(f.last.expenses?.[k])&&f.last.expenses[k]>=0)&&matrixValid(f.last.interestTo)&&["haircut","rescue","emergency","customs","otherReceipts"].every(k=>f.last[k]===undefined||(Number.isFinite(f.last[k])&&f.last[k]>=0))&&["lossTo","supportFrom"].every(k=>f.last[k]===undefined||matrixValid(f.last[k]));
 }
 function matrixValid(m){return Array.isArray(m)&&m.length===D.length&&m.every(row=>Array.isArray(row)&&row.length===TYPES.length&&row.every(x=>Number.isFinite(x)&&x>=0));}
-function ensure(s){for(const r of s.regions){if(!r.finance)initialize(s,r);else if(!valid(r.finance,s.q))throw Error("Ungültige Finanzdaten: "+r.id);}}
+function ensure(s){for(const r of s.regions){if(!r.finance)initialize(s,r);else{
+ const f=r.finance;
+ for(const [oldKey,newKey,fraction] of [["social","pension",13/32],["education","research",4/14]]){
+  if(f.weights?.[newKey]===undefined&&Number.isFinite(f.weights?.[oldKey])){const val=f.weights[oldKey];f.weights[newKey]=val*fraction;f.weights[oldKey]=val-f.weights[newKey];}
+  if(f.last?.expenses?.[newKey]===undefined&&Number.isFinite(f.last?.expenses?.[oldKey])){const val=f.last.expenses[oldKey];f.last.expenses[newKey]=val*fraction;f.last.expenses[oldKey]=val-f.last.expenses[newKey];}
+ }
+ if(!valid(f,s.q))throw Error("Ungültige Finanzdaten: "+r.id);
+}}}
 function balance(last){return (last.receipts-sum(Object.values(last.expenses))-last.interest)/last.gdp*400;}
 function settle(s,r,next,context){
  const f=r.finance,q=s.q+1,opening=total(f),last=snapshot(s,r,context?.trade);

@@ -1,7 +1,7 @@
 /* World Systems Lab: deterministic, quarterly, educational macro-climate model. */
 (function(G){
 "use strict";
-const F=G.WSLFinance, Gov=G.WSLGov, T=G.WSLTrade;
+const F=G.WSLFinance, Gov=G.WSLGov, T=G.WSLTrade, S=G.WSLStructure, P=G.WSLPolitics;
 const D=G.REGIONS, byId=Object.fromEntries(D.map(x=>[x.id,x]));
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v)), sum=(xs,fn=x=>x)=>xs.reduce((a,x)=>a+fn(x),0), clone=x=>JSON.parse(JSON.stringify(x));
 const GLOBAL_DEFAULT={energy:100,agri:100,tech:0,friction:0,carbon:0,climate:100};
@@ -27,6 +27,31 @@ function quarter(q){let z=q+3;return (2023+Math.floor(z/4))+" · Q"+(z%4+1)}
 function defPolicy(d){return {rate:d.rate,tax:d.tax,spend:Math.round((d.tax-.8)*10)/10,tariff:3,invest:.8,transition:.8}}
 function makeRegion(d){return {id:d.id,gdp:d.gdp,pop:d.pop,growth:d.growth,inflation:clamp(d.inflation,-3,25),unemployment:clamp(d.unemployment,1,25),debt:d.debt,clean:d.clean,effRate:d.rate,capital:100,productivity:100,priceLevel:100,competitiveness:100,emissions:d.emit*d.pop/1000,policy:defPolicy(d),imports:0,exports:0,trade:0,gdpIndex:100,balance:0,sector:{agri:0,industry:0,energy:0,services:0}}}
 function tradeCalc(s){
+ if(S){
+  const rr=s.regions,ids=rr.map(r=>r.id),n=rr.length,imports={},exports={},customs={},avgDuties={},flows=[];
+  const base=rr.map(r=>r.gdp*S.ddata(r.id).exports/100*(byId[r.id].countries.length>1?.77:1));
+  const capacity=base.map((v,i)=>v*(1.22+.24*(rr[i].structure?.infra??.6))),need=Array(n).fill(0),mat=Array.from({length:n},()=>Array(n).fill(0)),weights=Array.from({length:n},()=>Array(n).fill(0)),duties=Array.from({length:n},()=>Array(n).fill(0));
+  for(let j=0;j<n;j++){
+   const b=rr[j],bd=byId[b.id];let raw=0,net=0;
+   for(let i=0;i<n;i++){if(i===j)continue;const a=rr[i],ad=byId[a.id],comp=clamp(a.competitiveness/100,.35,2.4),geo=S.ddata(a.id).access,infra=a.structure?.infra??.6;
+    const weight=base[i]*gravity[a.id][b.id]*comp*(.6+.4*geo)*(.7+.3*infra)*(1+.09*Math.max(0,ad.energy-bd.energy)*s.energyPrice/100+.04*Math.max(0,ad.food-bd.food)*s.foodPrice/100);
+    const duty=T?T.tariff(s,b,a):b.policy.tariff;duties[i][j]=duty;raw+=weight;net+=weight*Math.exp(-(duty+s.globals.friction)/90);weights[i][j]=weight*Math.exp(-duty/35)*(P?P.barrier(s,a.id,b.id):1);
+   }
+   need[j]=b.gdp*bd.openness*clamp(1+.012*(b.growth-2),.65,1.3)*(raw?net/raw:0);
+  }
+  // Iterative redistribution of unmet import demand; each exporter has a finite tradable-output capacity.
+  let remain=capacity.slice(),missing=need.slice();
+  for(let iter=0;iter<5;iter++){
+   const proposed=Array.from({length:n},()=>Array(n).fill(0)),rows=Array(n).fill(0);
+   for(let j=0;j<n;j++){if(missing[j]<1e-10)continue;let w=0;for(let i=0;i<n;i++)if(remain[i]>1e-10)w+=weights[i][j];if(w<=0)continue;for(let i=0;i<n;i++)if(remain[i]>1e-10){const x=missing[j]*weights[i][j]/w;proposed[i][j]=x;rows[i]+=x;}}
+   for(let i=0;i<n;i++){let factor=rows[i]?Math.min(1,remain[i]/rows[i]):0;for(let j=0;j<n;j++){let v=proposed[i][j]*factor;mat[i][j]+=v;remain[i]-=v;missing[j]-=v;}}
+   if(sum(missing,x=>Math.max(0,x))<1e-8)break;
+  }
+  for(const id of ids){imports[id]=0;exports[id]=0;customs[id]=0;avgDuties[id]=0;}
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(i!==j){const amount=mat[i][j],duty=duties[i][j];flows.push({from:ids[i],to:ids[j],value:amount,duty});imports[ids[j]]+=amount;exports[ids[i]]+=amount;customs[ids[j]]+=amount*duty/100;}
+  for(const id of ids)avgDuties[id]=imports[id]?customs[id]/imports[id]*100:0;
+  return {flows,imports,exports,customs,avgDuties,capacity:Object.fromEntries(ids.map((id,i)=>[id,capacity[i]])),unmet:Object.fromEntries(ids.map((id,i)=>[id,Math.max(0,missing[i])]))};
+ }
  const r=s.regions; let flows=[],imports={},exports={},customs={},avgDuties={};
  r.forEach(x=>{imports[x.id]=0;exports[x.id]=0;customs[x.id]=0;avgDuties[x.id]=0});
  for(const b of r){
@@ -49,20 +74,21 @@ function tradeCalc(s){
 function aggregate(s){let r=s.regions,gdp=sum(r,x=>x.gdp),pop=sum(r,x=>x.pop),wt=(k)=>sum(r,x=>x[k]*x.gdp)/gdp;
  return {q:s.q,gdp,pop,growth:wt("growth"),inflation:wt("inflation"),unemployment:sum(r,x=>x.unemployment*x.pop)/pop,debt:sum(r,x=>x.debt*F.nominal(x))/sum(r,F.nominal),trade:sum(r,x=>x.exports),emissions:sum(r,x=>x.emissions),clean:sum(r,x=>x.clean*x.gdp)/gdp,energyPrice:s.energyPrice,foodPrice:s.foodPrice,temp:s.temp,gdpPC:gdp/pop*1000};
 }
-function rowSnapshot(s){return { ...aggregate(s), regions:Object.fromEntries(s.regions.map(r=>[r.id,{gdp:r.gdp,growth:r.growth,inflation:r.inflation,unemployment:r.unemployment,debt:r.debt,pop:r.pop,clean:r.clean,emissions:r.emissions,trade:r.trade,balance:r.balance,productivity:r.productivity,interestGDP:F.stats(r).interestGDP,coupon:F.stats(r).coupon}]))}}
+function rowSnapshot(s){return { ...aggregate(s), regions:Object.fromEntries(s.regions.map(r=>[r.id,{gdp:r.gdp,growth:r.growth,inflation:r.inflation,unemployment:r.unemployment,debt:r.debt,pop:r.pop,clean:r.clean,emissions:r.emissions,trade:r.trade,balance:r.balance,productivity:r.productivity,interestGDP:F.stats(r).interestGDP,coupon:F.stats(r).coupon,...(r.structure?{workers:r.structure.workers,fertility:r.structure.fertility,life:r.structure.life,wellbeing:r.structure.wellbeing*100,innovation:r.structure.innovation*100,institution:r.structure.institution*100,infra:r.structure.infra*100,capitalStock:r.structure.K}: {})}]))}}
 function updateTrade(s){const t=tradeCalc(s);for(const r of s.regions){r.imports=t.imports[r.id];r.exports=t.exports[r.id];r.trade=(r.exports-r.imports)/r.gdp*100;r.customs=t.customs[r.id];r.avgDuty=t.avgDuties[r.id];if(r.customsRef===undefined)r.customsRef=r.customs/r.gdp*100;}return t;}
 function sectors(r,s){const d=byId[r.id], ag=clamp(.015+d.food*.11*(1-d.tech/1.35),.015,.23), en=clamp(.025+.038*d.energy*s.energyPrice/100,.025,.17), ind=clamp(d.industry-.35*en,.1,.4);r.sector={agri:r.gdp*ag,industry:r.gdp*ind,energy:r.gdp*en,services:r.gdp*(1-ag-ind-en)}}
 function create(name="Basiswelt"){
  let s={id:"base",name,q:0,globals:{...GLOBAL_DEFAULT},regions:D.map(makeRegion),energyPrice:100,foodPrice:100,temp:1.45,cumulative:0,history:[],events:[],reference:{},parent:null,forkQ:0};
  if(T)T.ensure(s);updateTrade(s);
  for(let r of s.regions){const d=byId[r.id];r.balance=r.policy.tax-r.policy.spend-r.policy.invest-r.policy.transition-r.debt*(Math.max(0,r.effRate)*.55+.7)/100;s.reference[r.id]={trade:r.trade,importShare:r.imports/r.gdp,priceLevel:r.priceLevel};sectors(r,s)}
- s.reference.fossil=sum(s.regions,r=>r.gdp*byId[r.id].emit/(byId[r.id].gdp/byId[r.id].pop)* (1-r.clean/100));s.reference.food=sum(s.regions,r=>r.pop);s.reference.emissions=sum(s.regions,r=>r.emissions);F.ensure(s);if(Gov)Gov.ensure(s);s.history.push(rowSnapshot(s));return s;
+ s.reference.fossil=sum(s.regions,r=>r.gdp*byId[r.id].emit/(byId[r.id].gdp/byId[r.id].pop)* (1-r.clean/100));s.reference.food=sum(s.regions,r=>r.pop);s.reference.emissions=sum(s.regions,r=>r.emissions);F.ensure(s);if(S)S.ensure(s);if(Gov)Gov.ensure(s);if(P)P.ensure(s);s.history.push(rowSnapshot(s));return s;
 }
 function step(s,n=1){
  if(s.regions.some(r=>!r.finance))F.ensure(s);
  if(T&&!s.diplomacy){T.ensure(s);updateTrade(s);}
+ if(S&&s.regions.some(r=>!r.structure)){S.ensure(s);updateTrade(s);for(const r of s.regions){s.reference[r.id].trade=r.trade;s.reference[r.id].importShare=r.imports/r.gdp;}}
  for(let k=0;k<n;k++){
-  const context=Gov?Gov.prepare(s):null;if(T)T.prepare(s);
+  if(P)P.prepare(s);const context=Gov?Gov.prepare(s):null;if(T)T.prepare(s);
   const p=s.globals, old=s.regions, world=aggregate(s), t=tradeCalc(s);if(context&&T)context.trade=t;
   const fossil=sum(old,r=>r.gdp*byId[r.id].emit/(byId[r.id].gdp/byId[r.id].pop)*(1-r.clean/100)/Math.sqrt(r.productivity/100));
   const population=sum(old,r=>r.pop);
@@ -71,9 +97,12 @@ function step(s,n=1){
   const targetF=clamp(100*Math.pow((population/s.reference.food)/(Math.max(.25,p.agri/100)*(1-clamp(climateDamage*.07,0,.4))),.82),35,300);
   const nextE=s.energyPrice+.24*(targetE-s.energyPrice), nextF=s.foodPrice+.28*(targetF-s.foodPrice);
   const energyImpulse=(nextE/s.energyPrice-1)*100,foodImpulse=(nextF/s.foodPrice-1)*100;
+  const frontier=S?Math.max(...old.map(r=>r.structure.tech)):0;
   const newR=old.map(r=>{
    const d=byId[r.id], z=r.policy, base=defPolicy(d), eff=r.effRate+.28*(z.rate-r.effRate);
    const importShare=t.imports[r.id]/r.gdp, nx=(t.exports[r.id]-t.imports[r.id])/r.gdp*100, ref=s.reference[r.id];
+   if(S)return S.advance(s,r,{eff,frontier,nx,tradeRef:ref.trade,importShare,importRef:ref.importShare,energy:nextE,food:nextF,energyImpulse,foodImpulse,climateDamage,avgDuty:t.avgDuties[r.id],threat:r.civic?.threat||0,conflict:r.civic?.conflict||0});
+
    const rich=clamp(Math.log(Math.max(1000,r.gdp/r.pop*1000)/1000)/4.3,0,1.1);
    const longPotential=clamp(5.1-3.1*rich+.45*d.tech+(.65*(d.growth-(5.1-3.1*rich)))*Math.exp(-s.q/38),.2,7);
    const allocation=F.shares(r.finance.weights), education=z.spend*(allocation.education-.14), infrastructure=z.spend*(allocation.infra-.09), social=z.spend*(allocation.social-.32), health=z.spend*(allocation.health-.18);
@@ -98,10 +127,10 @@ function step(s,n=1){
    const capital=r.capital*Math.pow(1+clamp(2+.7*(z.invest-base.invest)-.25*rateGap,-4,12)/100,.25);
    const next={...r,gdp,pop,growth,inflation,unemployment:unemp,clean,effRate:eff,capital,productivity,priceLevel,competitiveness,emissions,gdpIndex:gdp/d.gdp*100};return next;
   });
-  old.forEach((r,i)=>F.settle(s,r,newR[i],context));
+  old.forEach((r,i)=>{F.settle(s,r,newR[i],context);if(P)P.advance(s,r,newR[i]);});
   s.regions=newR;s.energyPrice=nextE;s.foodPrice=nextF;
   const emissions=sum(newR,r=>r.emissions);
-  s.cumulative+=emissions/4;s.temp=1.45+.00045*s.cumulative;
+  s.cumulative+=emissions/4;if(S){s.carbonStock=Math.max(0,s.carbonStock*Math.exp(-.008/4)+emissions/4);const target=1.45+3.1*Math.log2(1+s.carbonStock/3100);s.temp+=(target-s.temp)*.012;}else s.temp=1.45+.00045*s.cumulative;
   s.q++;updateTrade(s);newR.forEach(r=>sectors(r,s));s.history.push(rowSnapshot(s));
   if(s.history.length>481)s.history.splice(1,s.history.length-481);
  }
@@ -111,5 +140,5 @@ function log(s,msg){s.events.unshift({q:s.q,msg});if(s.events.length>80)s.events
 function fork(s,name,id){let x=clone(s);x.parent=s.id;x.forkQ=s.q;x.id=id;x.name=name;log(x,"Zeitlinie von "+s.name+" abgezweigt.");return x;}
 function policy(s,id,key,v){let r=s.regions.find(x=>x.id===id);r.policy[key]=v;if(r.gov)r.gov.mode="manual";log(s,byId[id].short+" · "+POLICY_FIELDS.find(f=>f.key===key).name+" → "+v);}
 function global(s,key,v){s.globals[key]=v;log(s,GLOBAL_FIELDS.find(f=>f.key===key).name+" → "+v);}
-G.WSL={F,Gov,T,updateTrade,D,byId,clamp,sum,clone,GLOBAL_DEFAULT,GLOBAL_FIELDS,POLICY_FIELDS,quarter,defPolicy,create,step,aggregate,tradeCalc,log,fork,policy,global};
+G.WSL={F,Gov,T,S,P,updateTrade,D,byId,clamp,sum,clone,GLOBAL_DEFAULT,GLOBAL_FIELDS,POLICY_FIELDS,quarter,defPolicy,create,step,aggregate,tradeCalc,log,fork,policy,global};
 })(window);

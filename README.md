@@ -49,3 +49,6 @@ Autonomer Acht-Quartals-Entscheidungsmotor, Finanzierungsstress, begrenzte Rettu
 
 ## Version 1.4
 Unter **Regionen → Bilateraler Handel**: 306 gerichtete Zollbeziehungen, 153 bilaterale Abkommen, autonome Verhandlungen, Gegenzölle, Handelsumlenkung, Zollbudget und Detailanalyse. Handelsmodus und manuelle Beziehungssteuerung unabhängig von der Fiskalpolitik. Tests: `node tests/trade.test.cjs`.
+
+## Version 1.5
+Neuer Produktionskern mit Kapitalstock, Technologie und Arbeitskräften aus 21 Alterskohorten; historische WDI-Strukturdaten, fixe Standortfaktoren und dynamische öffentliche Leistungen. Erweiterte Finanzansicht mit Bedarf, Deckung und Zustand aller Staatsausgaben. Neue regionale Ansichten Struktur & Bevölkerung und Politik & Sicherheit; autonome Regierungskurse und Budgetprioritäten, abstrakte Konfliktbelastung und Vermittlung. Neue Welt (2023) über Einstellungen, ohne alte Welten zu löschen. Regression: `node tests/structure.test.cjs` (200 und 448 Jahre, Buchhaltung, Demografie, Budgetwirkungen, Politik und Konflikte).

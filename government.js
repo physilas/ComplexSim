@@ -12,7 +12,7 @@ function ensure(s){
  }
 }
 function assess(r){
- const f=r.finance,l=f.last,v=F.stats(r),p=F.total(f),n=F.nominal(r),receipts=r.policy.tax+(G.WSLTrade?(r.customs||0)/r.gdp*100-(r.customsRef||0):0),primary=receipts-r.policy.spend-r.policy.invest-r.policy.transition;
+ const f=r.finance,l=f.last,v=F.stats(r),p=F.total(f),n=F.nominal(r),receipts=r.policy.tax*(G.WSLStructure?.taxFactor(r)||1)+(G.WSLTrade?(r.customs||0)/r.gdp*100-(r.customsRef||0):0),primary=receipts-r.policy.spend-r.policy.invest-r.policy.transition;
  const cost=F.coupon(f)*400/n, burden=cost/Math.max(1,receipts)*100;
  const debtGap=Math.max(0,r.debt-110), realDebtService=Math.max(0,v.coupon-r.growth-r.inflation);
  const rollover=sum(f.cohorts.filter(c=>c.due<=l.q+1).map(c=>c.p))/n*100;
@@ -22,23 +22,33 @@ function assess(r){
 // A local reduced-order forecast; no recursive call into the whole world solver.
 function forecast(r,policy){
  const d=by[r.id],start=r.policy,base=r.gov;
- let growth=r.growth,inf=r.inflation,unemp=r.unemployment,debt=r.debt,avg=F.stats(r).coupon,eff=r.effRate,score=0;
- const targetGrowth=clamp(d.growth*.25+2.1,1.3,4.0);
+ let growth=r.growth,inf=r.inflation,unemp=r.unemployment,debt=r.debt,avg=F.stats(r).coupon,eff=r.effRate,score=0,util=r.structure?.util||1;
+ const structural=r.structure,capitalTrend=structural?Object.entries(structural.contrib).filter(([k])=>k!=="cycle").reduce((v,[,x])=>v+x,0):0;
+ const targetGrowth=structural?clamp(structural.initial?r.growth:capitalTrend,-3,6):clamp(d.growth*.25+2.1,1.3,4.0);
  for(let t=0;t<8;t++){
   eff+=.28*(policy.rate-eff);
   const fiscal=.22*(policy.spend-start.spend)-.21*(policy.tax-start.tax)+.3*(policy.invest-start.invest);
   const creditRisk=clamp(base.stress+.004*(debt-r.debt),0,1);
   avg+=.055*(clamp(.55*eff+.7+.012*Math.max(0,debt-80)+7*creditRisk,.2,35)-avg);
-  growth+=.30*(clamp(r.growth+fiscal-.28*(eff-r.effRate)-.010*(debt-r.debt)-.8*creditRisk,-12,10)-growth);
-  inf+=.27*(clamp(2.2+.22*(growth-targetGrowth)-.35*(eff-d.rate)+.065*(policy.tariff-3),-5,35)-inf);
+  if(structural){
+   const eq=G.WSLStructure.naturalRate(r),realGap=clamp(eff-inf-eq,-8,16);
+   const target=clamp(structural.util+.006*(policy.spend-start.spend-policy.tax+start.tax+policy.invest-start.invest)-.010*(eff-r.effRate)-.10*(creditRisk-base.stress)-.002*Math.max(0,debt-r.debt),.63,1.12);
+   const next=util+.19*(target-util);growth=clamp(targetGrowth+400*Math.log(next/util),-15,15);util=next;
+   inf+=.27*(clamp(2+24*(util-1)-.13*realGap+.045*(policy.tariff-3),-5,35)-inf);
+  }else{
+   growth+=.30*(clamp(r.growth+fiscal-.28*(eff-r.effRate)-.010*(debt-r.debt)-.8*creditRisk,-12,10)-growth);
+   inf+=.27*(clamp(2.2+.22*(growth-targetGrowth)-.35*(eff-d.rate)+.065*(policy.tariff-3),-5,35)-inf);
+  }
   unemp+=.2*(clamp(d.unemployment-.46*(growth-targetGrowth),1,30)-unemp);
-  let revenue=policy.tax+(G.WSLTrade?(r.customs||0)/r.gdp*100-(r.customsRef||0):0);
+  let revenue=policy.tax*(G.WSLStructure?.taxFactor(r)||1)+(G.WSLTrade?(r.customs||0)/r.gdp*100-(r.customsRef||0):0);
   let balance=revenue-policy.spend-policy.invest-policy.transition-debt*avg/100;
   debt=Math.max(0,(debt-balance/4)/Math.pow((1+growth/100)*(1+inf/100),.25));
   const burden=debt*avg/Math.max(1,revenue);
   const debtPenalty=Math.max(0,debt-95)/55, interestPenalty=Math.max(0,burden-15)/15;
   const riskWeight=1+4*base.stress+(base.program>0?2:0);
-  score+=(.9*((inf-2.2)/4)**2+.75*(Math.max(0,targetGrowth-growth)/3)**2+.45*(Math.max(0,unemp-d.unemployment)/3)**2+riskWeight*(.14*debtPenalty**2+.65*interestPenalty**2+.07*Math.max(0,-balance-2)**2)/3-.09*Math.min(5,growth)+.025*((policy.tax-d.tax)/3)**2+.02*((policy.spend-(d.tax-.8))/3)**2+.10*Math.max(0,balance-2-(debt>70?3:0))**2)*(.94**t);
+  const civic=r.civic,need=civic?Object.values(G.WSLStructure.need(r,civic.threat)).reduce((a,b)=>a+b,0):0;
+  const serviceCost=civic?(.07+.09*(1-civic.support))*Math.max(0,need-policy.spend)**2+.02*Math.max(0,policy.tax-d.tax)**2:0;
+  score+=(serviceCost+.9*((inf-2.2)/4)**2+.75*(Math.max(0,targetGrowth-growth)/3)**2+.45*(Math.max(0,unemp-d.unemployment)/3)**2+riskWeight*(.14*debtPenalty**2+.65*interestPenalty**2+.07*Math.max(0,-balance-2)**2)/3-.09*Math.min(5,growth)+.025*((policy.tax-d.tax)/3)**2+.02*((policy.spend-(d.tax-.8))/3)**2+.10*Math.max(0,balance-2-(debt>70?3:0))**2)*(.94**t);
  }
  score+=.17*Math.abs(policy.rate-start.rate)+.15*Math.abs(policy.tax-start.tax)+.15*Math.abs(policy.spend-start.spend)+.18*Math.abs(policy.invest-start.invest);
  return {score,growth,inf,debt};
