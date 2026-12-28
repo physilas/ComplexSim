@@ -16,7 +16,7 @@ const coupon=f=>sum(f.cohorts.map(c=>c.p*c.rate/100/4));
 const zero=()=>D.map(()=>TYPES.map(()=>0));
 const initialWeights=()=>Object.fromEntries(BUDGET.map(([k,,v])=>[k,v]));
 function shares(weights){let t=sum(BUDGET.map(([k])=>weights[k]));return Object.fromEntries(BUDGET.map(([k,,v])=>[k,t?weights[k]/t:v/100]));}
-function yieldRate(r,eff=r.effRate){return clamp(.55*eff+.7+.012*Math.max(0,r.debt-80),.2,25);}
+function yieldRate(r,eff=r.effRate){return clamp(.55*eff+.7+.012*Math.max(0,r.debt-80)+7*(r.gov?.stress||0),.2,35);}
 function allocation(s,r){
  const domestic=clamp(.48+.15*Math.log10(Math.max(1,r.gdp/1000))+.10*(r.effRate<3)-.007*Math.max(0,yieldRate(r)-5),.30,.85);
  const weights=s.regions.map(other=>other.id===r.id?0:Math.pow(nominal(other),.67)*(0.55+(.65*other.productivity/100)**.25)/(1+.025*Math.max(0,other.debt-100)));
@@ -61,28 +61,45 @@ function valid(f,q){
  Array.isArray(f.cohorts)&&f.cohorts.length<=40&&f.cohorts.every(c=>Number.isFinite(c.p)&&c.p>=0&&Number.isFinite(c.rate)&&c.rate>=0&&Number.isInteger(c.due)&&c.due>q&&c.due<=q+40)&&
  matrixValid(f.holdings)&&Math.abs(sum(f.holdings.map(sum))-total(f))<=1e-8*Math.max(1,total(f))&&
  f.last&&Number.isFinite(f.last.gdp)&&f.last.gdp>0&&["receipts","interest","principal","issued","repaid","opening","closing","cashChange","marketYield"].every(k=>Number.isFinite(f.last[k]))&&
- [...BUDGET.map(x=>x[0]),"invest","transition"].every(k=>Number.isFinite(f.last.expenses?.[k])&&f.last.expenses[k]>=0)&&matrixValid(f.last.interestTo);
+ [...BUDGET.map(x=>x[0]),"invest","transition"].every(k=>Number.isFinite(f.last.expenses?.[k])&&f.last.expenses[k]>=0)&&matrixValid(f.last.interestTo)&&["haircut","rescue","emergency"].every(k=>f.last[k]===undefined||(Number.isFinite(f.last[k])&&f.last[k]>=0))&&["lossTo","supportFrom"].every(k=>f.last[k]===undefined||matrixValid(f.last[k]));
 }
 function matrixValid(m){return Array.isArray(m)&&m.length===D.length&&m.every(row=>Array.isArray(row)&&row.length===TYPES.length&&row.every(x=>Number.isFinite(x)&&x>=0));}
 function ensure(s){for(const r of s.regions){if(!r.finance)initialize(s,r);else if(!valid(r.finance,s.q))throw Error("Ungültige Finanzdaten: "+r.id);}}
 function balance(last){return (last.receipts-sum(Object.values(last.expenses))-last.interest)/last.gdp*400;}
-function settle(s,r,next){
+function settle(s,r,next,context){
  const f=r.finance,q=s.q+1,opening=total(f),last=snapshot(s,r);
  last.q=q;last.initial=false;last.marketYield=yieldRate(r,next.effRate);
+ last.haircut=0;last.rescue=0;last.emergency=0;last.lossTo=zero();last.supportFrom=zero();
+ const plan=context?G.WSLGov.plan(s,r,last,context):{haircut:0,support:[],capacity:Infinity};
+ if(plan.haircut>0){
+  last.haircut=opening*plan.haircut;last.lossTo=f.holdings.map(row=>row.map(x=>x*plan.haircut));
+  reduceHoldings(f,last.haircut,opening);
+  const old=f.cohorts;f.cohorts=[];
+  for(const c of old)addIssue(f,c.p*(1-plan.haircut),Math.min(c.rate*.72,6),Math.min(q+40,Math.max(q+8,c.due+8)));
+  G.WSL.log(s, D[idx[r.id]].short+" · Umschuldung: "+Math.round(plan.haircut*100)+" % Forderungsverlust, Laufzeiten verlängert.");
+ }
+ const afterHaircut=total(f);
  const maturity=sum(f.cohorts.filter(c=>c.due<=q).map(c=>c.p));
- f.cohorts=f.cohorts.filter(c=>c.due>q);reduceHoldings(f,maturity,opening);
+ f.cohorts=f.cohorts.filter(c=>c.due>q);reduceHoldings(f,maturity,afterHaircut);
  let deficit=sum(Object.values(last.expenses))+last.interest-last.receipts;
  let cashBefore=f.cash,need=maturity+deficit;
  let useCash=Math.min(f.cash,Math.max(0,need));f.cash-=useCash;need-=useCash;
  let buyback=0,issued=0;
- if(need>0){issued=need;allocate(f,s,r,issued,last.marketYield,q);}
+ if(need>0){
+  issued=need;let amount=need;
+  // Rescue loans are public-institution claims, capped by lender capacity.
+  for(const a of plan.support){let p=Math.min(a.p,amount);if(p<=0)continue;f.holdings[idx[a.id]][4]+=p;last.supportFrom[idx[a.id]][4]+=p;last.rescue+=p;addIssue(f,p,2.5,q+40);amount-=p;}
+  if(last.rescue>0)G.WSL.log(s,D[idx[r.id]].short+" · Internationale Stützung: "+last.rescue.toFixed(1)+" Mrd. Modell-$, Reformprogramm.");
+  const market=Math.min(amount,plan.capacity);allocate(f,s,r,market,last.marketYield,q);amount-=market;
+  if(amount>1e-8){last.emergency=amount;f.holdings[idx[r.id]][3]+=amount;addIssue(f,amount,Math.max(.5,next.effRate),q+4);if(s.q%4===0)G.WSL.log(s,D[idx[r.id]].short+" · Notfinanzierung durch Zentralbank: "+amount.toFixed(1)+" Mrd. Modell-$.");}
+ }
  else if(need<0){const outstanding=total(f);buyback=Math.min(-need,outstanding);if(outstanding>0){reduceHoldings(f,buyback,outstanding);f.cohorts=f.cohorts.map(c=>({...c,p:c.p*(1-buyback/outstanding)})).filter(c=>c.p>0);}f.cash+=-need-buyback;}
  Object.assign(last,{principal:maturity,issued,repaid:maturity+buyback,closing:total(f),cashChange:f.cash-cashBefore});
  f.last=last;next.finance=f;next.debt=last.closing/nominal(next)*100;next.balance=balance(last);
 }
 function stats(r){
  const f=r.finance,l=f.last,p=total(f),n=nominal(r),annual=x=>4*x;
- return {debt:p,cash:f.cash,nominalGDP:n,receipts:annual(l.receipts),expenses:annual(sum(Object.values(l.expenses))+l.interest),interest:annual(l.interest),interestGDP:annual(l.interest)/l.gdp*100,interestRevenue:l.receipts?l.interest/l.receipts*100:0,primary:annual(l.receipts-sum(Object.values(l.expenses))),coupon:p?coupon(f)*400/p:0,yield:yieldRate(r),maturity:p?sum(f.cohorts.map(c=>c.p*(c.due-l.q)/4))/p:0,dueYear:sum(f.cohorts.filter(c=>c.due<=l.q+4).map(c=>c.p)),issued:annual(l.issued),repaid:annual(l.repaid),balance:balance(l)};
+ return {debt:p,cash:f.cash,nominalGDP:n,receipts:annual(l.receipts),expenses:annual(sum(Object.values(l.expenses))+l.interest),interest:annual(l.interest),interestGDP:annual(l.interest)/l.gdp*100,interestRevenue:l.receipts?l.interest/l.receipts*100:0,primary:annual(l.receipts-sum(Object.values(l.expenses))),coupon:p?coupon(f)*400/p:0,yield:yieldRate(r),maturity:p?sum(f.cohorts.map(c=>c.p*(c.due-l.q)/4))/p:0,dueYear:sum(f.cohorts.filter(c=>c.due<=l.q+4).map(c=>c.p)),issued:annual(l.issued),repaid:annual(l.repaid),balance:balance(l),haircut:l.haircut||0,rescue:l.rescue||0,emergency:l.emergency||0,stress:100*(r.gov?.stress||0)};
 }
 function creditors(r){
  const f=r.finance,p=total(f);return D.map((d,i)=>({id:d.id,amount:sum(f.holdings[i]),share:p?sum(f.holdings[i])/p*100:0,types:f.holdings[i],interest:sum(f.last.interestTo[i])*4,interestTypes:f.last.interestTo[i].map(x=>4*x)}));

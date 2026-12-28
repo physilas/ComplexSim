@@ -80,6 +80,12 @@ def run(root, port):
         page.locator("#mobile-nav [data-page=finance]").click()
         page.wait_for_selector("#finance-partner")
         assert page.locator('[data-fin="interest"]').inner_text().endswith("$")
+        page.select_option("#gov-mode","manual")
+        assert page.locator("#gov-mode").input_value()=="manual"
+        page.select_option("#gov-mode","auto")
+        page.locator("#step-btn").click()
+        assert page.locator('[data-gov="decision"]').inner_text()
+        assert page.locator('[data-fin="haircut"]').inner_text().endswith("$")
         page.select_option("#finance-partner", "CHN")
         page.evaluate('window._financeNodes=[document.getElementById("finance-partner"),document.getElementById("budget-education")]')
         page.locator("#finance-partner").focus()

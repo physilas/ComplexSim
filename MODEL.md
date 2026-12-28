@@ -1,4 +1,4 @@
-# Modellbeschreibung (v1.2)
+# Modellbeschreibung (v1.3)
 
 ## Daten
 
@@ -45,7 +45,7 @@ Bestände und Flüsse in nominalen Modell-Mrd.-USD (kein Wechselkursmodell). Nom
 - Jede Anleihe ist zugleich Forderung einer der 18 Regionen und eines von fünf Gläubigertypen. Die Neuemissionen nutzen eine heimische Präferenz und ausländische Wirtschafts-/Risikogewichte. Tilgungen und Zinsen werden anteilig an die gepoolten Gläubiger verteilt. Summe Forderungen = Summe Verbindlichkeiten; gezahlte = empfangene Zinsen. Nominalschuldänderung = Defizit + Änderung Liquiditätsreserve (bis auf Rundung). Kein willkürlicher Schuldendeckel.
 - Haushaltsbesitz: reine Modellschätzung über Direktbestand aller Anleihen relativ zum nominalen BIP der Gläubigerregion; angenommener typischer Direktbestand mindestens 60 % des Jahres-BIP pro Kopf, modellierte Beteiligung maximal 65 % der gesamten Bevölkerung. Indirekter Besitz über Fonds und Versicherungen ist nicht enthalten. Die Verteilung ist **nicht** aus realen Investorendaten kalibriert.
 - Alte Spielstände: Finanzbestände entstehen zum aktuellen Simulationszeitpunkt aus der gespeicherten Schuldenquote, ohne rückwirkende Erfindung von Gläubigerverläufen. Bisherige Historien bleiben erhalten; neue Finanzzeitreihen starten ab dem nächsten Quartal. Initiale Haushaltsflüsse sind Schätzungen.
-- In v1.2 ist Refinanzierung noch automatisch möglich; Finanzierungskrisen, Kreditlimite und Umschuldungen folgen in v1.3. Gläubigervermögen ist noch kein vollständiges Haushalts-/Bankenbilanzmodell.
+- Gläubigervermögen ist kein vollständiges Haushalts-/Bankenbilanzmodell. Siehe die Finanzierungsmechanik in v1.3 unten.
 
 
 Globales Energiepreisziel folgt dem Verhältnis von fossiler Nachfrage zu Förderkapazität (Potenz 0,78) plus CO₂-Kosten. Nahrungsmittelpreisziel folgt Bevölkerung relativ zur Agrarproduktivität, reduziert um Klimaschäden. Beide Preise haben Anpassungsverzögerungen. Saubere Energie wächst in Abhängigkeit von Investitionsaufwand, CO₂-Preis und Energiepreis. Emissionen hängen vom realen BIP, dem fossilen Anteil und der Produktivität ab.
@@ -57,3 +57,14 @@ Alle Modellwerte sind deterministisch. Bei gleichen Anfangsbedingungen und Entsc
 ## Speicherung
 
 IndexedDB mit LocalStorage-Fallback. Offline-Fortschritt für die zuletzt aktive Welt; standardmäßig 24 reale Stunden je Quartal, maximal 40 Quartale pro Abwesenheit. Inaktive Alternativen entwickeln sich nur gezielt. Bis zu 8 Zeitlinien, 481 Historienpunkte je Welt (Startwert erhalten). Exporte enthalten vollständige lokale Spielstände.
+
+
+## Autonome Politik und Finanzkrisen (v1.3)
+
+- Jede Region kann autonom oder manuell gesteuert werden. Standard: autonom; ein manueller Eingriff in die Politikregler schaltet nur diese Region auf manuell. Der Nutzer kann erneut Autonomie aktivieren. Der Regler für die Verteilung der Primärausgaben bleibt separat unter Nutzerkontrolle.
+- Alle 4 Quartale (bei hoher Anspannung alle 2) bewertet ein deterministischer, lokaler MPC-ähnlicher Controller bis zu 12 Maßnahmenbündel über acht Quartale, einschließlich Nichtstun. Reduziertes Prognosemodell für Wachstum, Inflation, Arbeitslosigkeit, Schulden und laufenden Durchschnittskupon; kein rekursiver Weltlauf und keine KI-API. Kostenfunktion gewichtet Inflation, Beschäftigung, Wachstum, Schuldendienst, Haushaltsstabilität, Abweichung von Startpolitik und Politikwechsel. Bei hoher Anspannung wird Haushaltsstabilität wichtiger. Politische Stellschrauben werden nur begrenzt verändert. Die interne Projektion ist keine Garantie.
+- Finanzierungsstress 0–100 % folgt Zinslast / Einnahmen, laufendem Defizit, Refinanzierungsbedarf, Schuldenquote relativ zu Nominalwachstum, vorherigen Gläubigerverlusten und Notfinanzierung. Neuemissionen enthalten eine mit Stress steigende Risikoprämie; normale Marktkapazität reduziert sich mit Stress. Mindestlaufzeiten und feste Kupons gelten weiterhin.
+- Bei Finanzierungslücke können relativ stabile Regionen bei ausreichender Kapazität begrenzte Darlehen über ihre öffentlichen Institutionen vergeben (2,5 % Festzins, 10 Jahre). Die Empfängerregion muss autonom sein; zwölf Quartale Reformprogramm mit stärkerer Fiskalpriorität. Die Darlehen verteilen sich proportional zu begrenzter Kreditkapazität (max. 0,5 % des nominalen Jahres-BIP je Quartal). Keine vollständige Bilanz der internationalen Rettungsinstitutionen; Finanzierung aus stilisiertem öffentlichem Anlegervermögen. Jede Forderung wird in der Gläubigermatrix verbucht.
+- Bei anhaltender hoher Anspannung und unzureichender Refinanzierung kann eine Umschuldung mit 14–55 % Nominalabschlag, verlängerten Fälligkeiten und sinkenden Kupons erfolgen; keine Zwangsbegrenzung der Schuldenquote. Zwölf Quartale Mindestabstand. Verluste werden im selben Umfang auf Gläubiger verteilt. Im nächsten Quartal belasten sie die betroffenen Regionen (Nachfrage/Wachstum und Finanzierungsstress). Bei verbleibender Lücke explizite heimische Zentralbank-Notfinanzierung; erhöht im Folgequartal den Inflationsdruck. Es gibt keine Garantie für Erholung.
+- Buchhaltung: Schlussbestand = Anfangsbestand + Emissionen − Tilgungen − Schuldenschnitt. Schuldenschnitt = entsprechende Verluste aller Gläubiger. Rettungs- und Notkredite sind Teil der Emissionen. Zinsströme und Verluste werden getrennt ausgewiesen. Finanzierungsstress und Krisenmechanik sind synthetische Lernmodelle, nicht empirisch kalibriert.
+- Alte Spielstände: keine rückwirkenden Entscheidungen; neue autonome Politik ab Migration. Erste Finanzkrisenprüfung beim nächsten Quartal.
