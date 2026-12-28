@@ -12,8 +12,8 @@ function ensure(s){
  }
 }
 function assess(r){
- const f=r.finance,l=f.last,v=F.stats(r),p=F.total(f),n=F.nominal(r),primary=r.policy.tax-r.policy.spend-r.policy.invest-r.policy.transition;
- const cost=F.coupon(f)*400/n, burden=cost/Math.max(1,r.policy.tax)*100;
+ const f=r.finance,l=f.last,v=F.stats(r),p=F.total(f),n=F.nominal(r),receipts=r.policy.tax+(G.WSLTrade?(r.customs||0)/r.gdp*100-(r.customsRef||0):0),primary=receipts-r.policy.spend-r.policy.invest-r.policy.transition;
+ const cost=F.coupon(f)*400/n, burden=cost/Math.max(1,receipts)*100;
  const debtGap=Math.max(0,r.debt-110), realDebtService=Math.max(0,v.coupon-r.growth-r.inflation);
  const rollover=sum(f.cohorts.filter(c=>c.due<=l.q+1).map(c=>c.p))/n*100;
  const stress=clamp(.0025*debtGap*Math.min(1,.12+realDebtService/9)+.013*Math.max(0,burden-18)+.017*Math.max(0,cost-primary-5)+.014*Math.max(0,rollover-6)+.65*Math.min(.5,r.gov.lossGDP/10)+.04*Math.max(0,r.gov.emergencyGDP),0,1);
@@ -32,9 +32,10 @@ function forecast(r,policy){
   growth+=.30*(clamp(r.growth+fiscal-.28*(eff-r.effRate)-.010*(debt-r.debt)-.8*creditRisk,-12,10)-growth);
   inf+=.27*(clamp(2.2+.22*(growth-targetGrowth)-.35*(eff-d.rate)+.065*(policy.tariff-3),-5,35)-inf);
   unemp+=.2*(clamp(d.unemployment-.46*(growth-targetGrowth),1,30)-unemp);
-  let balance=policy.tax-policy.spend-policy.invest-policy.transition-debt*avg/100;
+  let revenue=policy.tax+(G.WSLTrade?(r.customs||0)/r.gdp*100-(r.customsRef||0):0);
+  let balance=revenue-policy.spend-policy.invest-policy.transition-debt*avg/100;
   debt=Math.max(0,(debt-balance/4)/Math.pow((1+growth/100)*(1+inf/100),.25));
-  const burden=debt*avg/Math.max(1,policy.tax);
+  const burden=debt*avg/Math.max(1,revenue);
   const debtPenalty=Math.max(0,debt-95)/55, interestPenalty=Math.max(0,burden-15)/15;
   const riskWeight=1+4*base.stress+(base.program>0?2:0);
   score+=(.9*((inf-2.2)/4)**2+.75*(Math.max(0,targetGrowth-growth)/3)**2+.45*(Math.max(0,unemp-d.unemployment)/3)**2+riskWeight*(.14*debtPenalty**2+.65*interestPenalty**2+.07*Math.max(0,-balance-2)**2)/3-.09*Math.min(5,growth)+.025*((policy.tax-d.tax)/3)**2+.02*((policy.spend-(d.tax-.8))/3)**2+.10*Math.max(0,balance-2-(debt>70?3:0))**2)*(.94**t);

@@ -46,3 +46,6 @@ Neuer Arbeitsbereich **Finanzen**: Staatsbudget, Gewichte der Primärausgaben, f
 
 ## Version 1.3
 Autonomer Acht-Quartals-Entscheidungsmotor, Finanzierungsstress, begrenzte Rettungskredite, Zentralbank-Notfinanzierung, Schuldenschnitte, Gläubigerverluste und Ansteckungsimpulse. Einzelne Regionen sind jederzeit manuell steuerbar. Tests: `node tests/government.test.cjs`.
+
+## Version 1.4
+Unter **Regionen → Bilateraler Handel**: 306 gerichtete Zollbeziehungen, 153 bilaterale Abkommen, autonome Verhandlungen, Gegenzölle, Handelsumlenkung, Zollbudget und Detailanalyse. Handelsmodus und manuelle Beziehungssteuerung unabhängig von der Fiskalpolitik. Tests: `node tests/trade.test.cjs`.

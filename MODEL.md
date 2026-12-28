@@ -1,4 +1,4 @@
-# Modellbeschreibung (v1.3)
+# Modellbeschreibung (v1.4)
 
 ## Daten
 
@@ -68,3 +68,13 @@ IndexedDB mit LocalStorage-Fallback. Offline-Fortschritt für die zuletzt aktive
 - Bei anhaltender hoher Anspannung und unzureichender Refinanzierung kann eine Umschuldung mit 14–55 % Nominalabschlag, verlängerten Fälligkeiten und sinkenden Kupons erfolgen; keine Zwangsbegrenzung der Schuldenquote. Zwölf Quartale Mindestabstand. Verluste werden im selben Umfang auf Gläubiger verteilt. Im nächsten Quartal belasten sie die betroffenen Regionen (Nachfrage/Wachstum und Finanzierungsstress). Bei verbleibender Lücke explizite heimische Zentralbank-Notfinanzierung; erhöht im Folgequartal den Inflationsdruck. Es gibt keine Garantie für Erholung.
 - Buchhaltung: Schlussbestand = Anfangsbestand + Emissionen − Tilgungen − Schuldenschnitt. Schuldenschnitt = entsprechende Verluste aller Gläubiger. Rettungs- und Notkredite sind Teil der Emissionen. Zinsströme und Verluste werden getrennt ausgewiesen. Finanzierungsstress und Krisenmechanik sind synthetische Lernmodelle, nicht empirisch kalibriert.
 - Alte Spielstände: keine rückwirkenden Entscheidungen; neue autonome Politik ab Migration. Erste Finanzkrisenprüfung beim nächsten Quartal.
+
+
+## Bilaterale Handelspolitik (v1.4)
+
+- 153 undirektionale Beziehungen (Vertrauen und Abkommen) plus 306 gerichtete Zusatzimportzölle (0–50 Prozentpunkte, zusätzlich zum allgemeinen Importzoll). Das Vertrauen beginnt mit deterministisch variierenden synthetischen Werten; keine empirische geopolitische Kalibrierung.
+- Effektiver Importzoll = allgemeiner regionaler Zoll (bei aktivem Abkommen × 0,15) + bilateraler Zusatz. Globale Handelsfriktion bleibt bestehen. Das weltweite Importbudget wird um den gravitationsgewichteten Faktor exp(−(Zoll+Friktion)/90) reduziert. Die Lieferantenanteile werden zusätzlich mit exp(−Zoll/35) gewichtet; höherer Zoll bewirkt Handelsschrumpfung **und** Umlenkung zu anderen Lieferanten. Export = Import des Partners.
+- Autonome Handelsakteure prüfen jährlich begrenzte Aktionen: Gegenzölle bei materieller Exportexposition, Zollabbau bei Inflations-/Wachstumsanreizen, selektiven Protektionismus nur bei schwacher Konjunktur und Importkonkurrenz, Handelsabkommen bei beidseitigem Nutzen. Vorschläge nutzen einen expliziten kurzfristigen kontrafaktischen Handelslauf. Bewertung: Wachstumseffekt, Inflation, Zolleinnahmen, Importkonkurrenz und Mindestvertrauen. Kein LLM, keine laufenden außenpolitischen Daten. Je Region maximal eine autonome Maßnahme je vier Quartale; der Partner kann ablehnen. Individuelle Zölle und manuell gesperrte Beziehungen bleiben separat steuerbar.
+- Neue Handelsabkommen setzen beide Zusatzzölle auf null und reduzieren den allgemeinen bilateralen Zoll um 85 %. Eine Erhöhung des Zusatzes beendet das Abkommen. Vertrauen sinkt bei Konflikten, erholt sich bei offenem Handel. Manuelle Handelsmodi sind von der Fiskal-/Zinsautonomie getrennt. Der Nutzer kann die eigene Richtung fixieren oder wieder automatisieren.
+- Zolleinnahmen = realer Importwert × Importzoll × eigener Preisindex, als nominaler Jahresfluss bzw. ein Viertel pro Quartal. Der Basis-Steuerregler enthält den Referenzzollanteil (bei Neu-/Migrationsstart); sonstige Einnahmen = Basisquote minus Referenzzollquote. Tatsächliche Zolleinnahmen werden hinzugefügt, damit sie nicht doppelt gezählt werden. Im Budget werden reale letzte Quartalsflüsse annualisiert; Handelsansicht zeigt die aktuellen Modellraten bei geltender Politik. Die nominalen Dollar sind Modellwährung ohne Wechselkurse.
+- Speichermigration: neue Beziehungen starten beim aktuellen Weltzustand; Zollreferenz wird dort gesetzt, kein rückwirkender Handelspfad. Historien und Finanzbestände bleiben erhalten.
