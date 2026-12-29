@@ -12,7 +12,7 @@ Lokal: `python3 -m http.server 8000`, dann http://localhost:8000 öffnen.
 
 ## Spielweise
 
-1. Untersuche die Weltwirtschaft und die 18 Regionen auf der interaktiven Karte.
+1. Untersuche die Weltwirtschaft und die 19 Regionen auf der interaktiven Karte.
 2. Erzeuge eine alternative Zeitlinie (in der Seitenleiste oder im Labor).
 3. Verändere globale Parameter oder nationale Politik.
 4. Simuliere Quartale/Jahre, vergleiche alternative Zeitlinien.
@@ -55,3 +55,6 @@ Neuer Produktionskern mit Kapitalstock, Technologie und Arbeitskräften aus 21 A
 
 ## Version 1.6
 Differenzierte Gesellschaftsgruppen (15+), dynamische Meinungsbilder, Modellwahlen und Koalitionen, zentralisierte/hybride/pluralistische Systeme, langsamer institutioneller Wandel und steuerbare Reformpolitik. Der autonome Wirtschaftsmotor gewichtet politische Zielkonflikte und erläutert verglichene Entscheidungen. Regierungskurs, Wirtschaftspolitik und Ausgabenverteilung sind unabhängig steuerbar. Regionale Karten-/Zeitreihenkennzahlen für politische Zufriedenheit, Spannungen, Wettbewerb und Rechtsstaat. Tests: `node tests/politics.test.cjs` sowie bestehende Langzeit- und PWA-Regression; politische Daten sind illustrative Modellannahmen.
+
+## Version 1.7
+Ukraine ist eine eigenständige 19. Region; die Karte und alle Gläubiger-, Handels- und Diplomatiematrizen wurden erweitert. **Regionen → Geopolitik** zeigt Bündnisse, Spannungen, Vertrauen, Sanktionen, Waffenruhe und Wiederaufbau. Wirtschaftliche Sanktionen begrenzen Handel und Anleihe-Neuemissionen; defensive Kooperation beeinflusst Sicherheitslage und Finanzbedarf. Zivile Hilfszusagen erzeugen tatsächliche, begrenzte Geldströme im Haushalt beider Regionen. Eigene Außenpolitik und einzelne bilaterale Maßnahmen sind steuerbar, andere Regierungen reagieren autonom. Für bestehende Spielstände wird vor der Aufteilung ein unveränderter Altstand gespeichert, exportierbar in den Einstellungen. Tests: `node tests/geopolitics.test.cjs`, `node tests/migration.test.cjs`. Konflikte sind ausschließlich abstrakte ökonomische und gesellschaftliche Szenarien; keine Militärsimulation.

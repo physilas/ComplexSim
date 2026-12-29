@@ -22,9 +22,9 @@ const GROUPS={
 const ISSUES={jobs:"Beschäftigung",cost:"Lebenshaltungskosten",welfare:"Soziale Absicherung & Gesundheit",pension:"Alterssicherung",education:"Bildung & Zukunftschancen",business:"Investitionsumfeld & Steuern",climate:"Klima & Energie",security:"Sicherheit",integrity:"Rechtsstaat & Vertrauen",debt:"Tragfähigkeit der Staatsfinanzen"};
 const SYSTEMS={pluralist:{name:"Pluralistisches System",term:16,desc:"Breiter politischer Wettbewerb, Mehrheiten und Koalitionen begrenzen die Regierung."},hybrid:{name:"Hybrides System",term:20,desc:"Teilweiser Wettbewerb mit strukturellen Vorteilen der Amtsführung."},central:{name:"Zentralisiertes System",term:24,desc:"Konzentrierte Exekutive; Kurswechsel vor allem durch Führung, gesellschaftlichen Druck und Eliteinteressen."}};
 const REFORMS={auto:"Autonome Reformpolitik",checks:"Kontrolle & Rechtsstaat stärken",status:"Institutioneller Status quo",executive:"Exekutive zentralisieren"};
-const initial={USA:"market",CAN:"balanced",MEX:"social",BRA:"social",LAM:"balanced",EUR:"social",GBR:"market",RUS:"security",NEU:"balanced",MNA:"security",AFR:"balanced",CHN:"market",IND:"market",JPN:"social",KOR:"market",SEA:"balanced",SAS:"balanced",OCE:"green"};
+const initial={USA:"market",CAN:"balanced",MEX:"social",BRA:"social",LAM:"balanced",EUR:"social",GBR:"market",RUS:"security",NEU:"balanced",MNA:"security",AFR:"balanced",CHN:"market",IND:"market",JPN:"social",KOR:"market",SEA:"balanced",SAS:"balanced",OCE:"green",UKR:"security"};
 // Illustrative regional starting points, explicitly not measured democracy scores.
-const opening={USA:.83,CAN:.88,MEX:.59,BRA:.67,LAM:.62,EUR:.91,GBR:.87,RUS:.23,NEU:.61,MNA:.31,AFR:.46,CHN:.19,IND:.65,JPN:.86,KOR:.84,SEA:.46,SAS:.46,OCE:.88};
+const opening={USA:.83,CAN:.88,MEX:.59,BRA:.67,LAM:.62,EUR:.91,GBR:.87,RUS:.23,NEU:.61,MNA:.31,AFR:.46,CHN:.19,IND:.65,JPN:.86,KOR:.84,SEA:.46,SAS:.46,OCE:.88,UKR:.62};
 const ids=D.map(d=>d.id),pkeys=Object.keys(PROFILES),gkeys=Object.keys(GROUPS),ikeys=Object.keys(ISSUES);
 const sum=x=>x.reduce((a,b)=>a+b,0),dot=(a,b)=>sum(Object.keys(a).map(k=>(a[k]||0)*(b[k]||0)));
 const normalize=o=>{const n=sum(Object.values(o));return Object.fromEntries(Object.entries(o).map(([k,v])=>[k,n?v/n:1/Object.keys(o).length]));};
@@ -130,15 +130,21 @@ function ensure(s){
   // 2023 Russian invasion of Ukraine: Ukraine is part of the aggregate NEU here.
   // Exposure is not a war with the entire aggregate; the separate legacy shock decays,
   // with no implied historical forecast or precise territorial outcomes.
-  const historical=s.q===0;
+  const historical=s.q===0&&!G.WSLGeo;
   s.security={pairs,external:historical?1:0,entryQ:s.q};
  }
  if(!Number.isFinite(s.security.external)||!Number.isFinite(s.security.entryQ))throw Error("Ungültige Sicherheitsdaten");
+ if(s.regionSplitQ!==undefined){
+  for(const a of ids)if(a!=="UKR"){
+   const k=T.key(a,"UKR");if(!s.security.pairs[k])s.security.pairs[k]={tension:.26,conflict:0,diplomacy:0,cooldown:0,years:0};
+  }
+ }
+
  for(const a of ids)for(const b of ids)if(a<b){const p=s.security.pairs[T.key(a,b)];if(!p||["tension","conflict","diplomacy","cooldown","years"].some(k=>!Number.isFinite(p[k])))throw Error("Ungültige Sicherheitsbeziehung");}
 }
 function relation(s,a,b){return s.security.pairs[T.key(a,b)]}
-function dialogue(s,a,b){if(a===b)return;const p=relation(s,a,b);if(p.cooldown>0)return;p.diplomacy=clamp(p.diplomacy+.28,0,1);p.cooldown=4;log(s,by[a].short+" / "+by[b].short+" · Vermittlungsinitiative");}
-function barrier(s,a,b){const p=s.security&&relation(s,a,b);return p?Math.exp(-1.3*p.conflict-.6*Math.max(0,p.tension-.55)):1;}
+function dialogue(s,a,b){if(G.WSLGeo)return G.WSLGeo.dialogue(s,a,b);if(a===b)return;const p=relation(s,a,b);if(p.cooldown>0)return;p.diplomacy=clamp(p.diplomacy+.28,0,1);p.cooldown=4;log(s,by[a].short+" / "+by[b].short+" · Vermittlungsinitiative");}
+function barrier(s,a,b){if(G.WSLGeo)return G.WSLGeo.tradeBarrier(s,a,b);const p=s.security&&relation(s,a,b);return p?Math.exp(-1.3*p.conflict-.6*Math.max(0,p.tension-.55)):1;}
 function security(s){
  const r=s.regions,byR=Object.fromEntries(r.map(x=>[x.id,x]));
  const threats=Object.fromEntries(ids.map(id=>[id,0])),damage=Object.fromEntries(ids.map(id=>[id,0]));
@@ -178,7 +184,7 @@ function budget(s,r){
  c.lastBudget=s.q;
 }
 function prepare(s){
- ensure(s);security(s);
+ ensure(s);if(G.WSLGeo)G.WSLGeo.prepare(s);else security(s);
  for(const r of s.regions)budget(s,r);
 }
 function reformDirection(r){

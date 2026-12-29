@@ -13,6 +13,14 @@ function ensure(s){
  }else{
   const d=s.diplomacy;
   if(!Array.isArray(d.events)||d.events.length>60)throw Error("Ungültige Handelshistorie");
+  if(s.regionSplitQ!==undefined&&!d.modes.UKR){
+   d.modes.UKR="auto";d.last.UKR=s.q;
+   for(const a of ids)if(a!=="UKR"){
+    d.links[dir(a,"UKR")]={extra:0,last:s.q,manual:false};
+    d.links[dir("UKR",a)]={extra:0,last:s.q,manual:false};
+    d.pairs[key(a,"UKR")]={agreement:false,trust:.48,last:s.q};
+   }
+  }
   for(const a of ids){if(!["auto","manual"].includes(d.modes?.[a])||!Number.isFinite(d.last?.[a]))throw Error("Ungültiger Handelsmodus");
    for(const b of ids){if(a===b)continue;let x=d.links?.[dir(a,b)],p=d.pairs?.[key(a,b)];if(!x||!Number.isFinite(x.extra)||x.extra<0||x.extra>50||!Number.isFinite(x.last)||typeof x.manual!=="boolean"||!p||typeof p.agreement!=="boolean"||!Number.isFinite(p.trust)||p.trust<0||p.trust>1||!Number.isFinite(p.last))throw Error("Ungültige Handelsbeziehung");}
   }
@@ -53,7 +61,7 @@ function evaluate(s,a,b,base){
 }
 function propose(s,a,b,manual=true,base){
  if(a===b)return {accepted:false,reason:"Wähle eine andere Region."};
- const p=pair(s,a,b);if(p.agreement)return {accepted:false,reason:"Ein Abkommen ist bereits aktiv."};
+ const p=pair(s,a,b);if(G.WSLGeo?.blockedAgreement(s,a,b))return {accepted:false,reason:"Sanktionen oder aktive Krise verhindern ein Handelsabkommen."};if(p.agreement)return {accepted:false,reason:"Ein Abkommen ist bereits aktiv."};
  if(!manual&&(s.diplomacy.modes[a]!=="auto"||s.diplomacy.modes[b]!=="auto"||link(s,a,b).manual||link(s,b,a).manual))return {accepted:false,reason:"Manuelle Handelspolitik."};
  const e=evaluate(s,a,b,base);
  // A manual initiating region cannot force a manually controlled counterparty to agree.

@@ -144,6 +144,20 @@ def run(root, port):
         assert not page.locator("#peace-dialogue").is_disabled()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
         print("Structure, politics, dialogue, and stable live controls verified")
+        page.locator(".region-tabs [data-page=geo]").click()
+        page.select_option("#region-select","EUR")
+        page.select_option("#geo-partner","UKR")
+        page.locator("#geo-aid").evaluate("e=>{e.value=0.8;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}")
+        page.select_option("#geo-partner","RUS")
+        page.locator("#geo-sanction").evaluate("e=>{e.value=75;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}")
+        page.evaluate('window._geoNodes=[document.getElementById("geo-partner"),document.getElementById("geo-sanction"),document.querySelector("[data-geo=trust]")]')
+        page.locator("#geo-partner").focus()
+        page.locator("#year-btn").evaluate("e=>e.click()")
+        assert page.evaluate('_geoNodes.every(e=>e.isConnected) && document.getElementById("geo-partner").value==="RUS" && document.getElementById("geo-sanction").value==="75"')
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
+        page.select_option("#geo-partner","UKR")
+        assert float(page.locator("#geo-aid").input_value())==0.8
+        print("Geopolitics partner selection, sanctions, civilian aid, live DOM, and mobile overflow verified")
         page.locator("#mobile-nav [data-page=overview]").click()
         page.locator("#step-btn").click()
         date = page.locator("#date-label").inner_text()
@@ -171,6 +185,20 @@ def run(root, port):
         assert page.locator("#date-label").inner_text() == date
         assert not errors, errors
         print("Update detection, deferral, installation, saved simulation date, and offline reload verified")
+        import gzip
+        legacy=gzip.decompress((root/"tests/fixtures/v1.6-save.json.gz").read_bytes()).decode()
+        migrated=browser.new_context(viewport={"width":393,"height":852},is_mobile=True,has_touch=True)
+        mpage=migrated.new_page()
+        mpage.goto(f"http://127.0.0.1:{port}/")
+        mpage.wait_for_selector("#world-map")
+        mpage.evaluate("""async raw=>{await saveQueue;await new Promise((res,rej)=>{const tx=storage.transaction("save","readwrite");tx.objectStore("save").put(raw,"world");tx.oncomplete=res;tx.onerror=rej})}""",legacy)
+        mpage.reload()
+        mpage.wait_for_selector("#world-map")
+        assert mpage.evaluate('A().q===4 && A().regions.length===19 && A().regions.find(r=>r.id==="EUR").policy.tax===29')
+        mpage.locator("#settings-btn").click()
+        assert mpage.locator("#export-backup").is_visible()
+        print("Real v1.6 save migrated on app startup with original export available")
+        migrated.close()
         browser.close()
 
 if __name__ == "__main__":

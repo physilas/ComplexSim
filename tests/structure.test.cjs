@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");global.window=global;
-for(const m of ["data","finance","government","trade","structure-data","structure","politics","model"])require("../"+m+".js");
+for(const m of ["data","finance","government","trade","structure-data","structure","politics","geopolitics","migration","model"])require("../"+m+".js");
 const W=WSL,S=W.S,F=W.F,P=W.P,region=(s,id)=>s.regions.find(r=>r.id===id);
 const close=(a,b,tol=1e-8)=>assert(Math.abs(a-b)<tol*Math.max(1,Math.abs(a),Math.abs(b)),a+" != "+b);
 function testState(s){
@@ -16,9 +16,9 @@ function testState(s){
 }
 const s=W.create(),copy=W.clone(s),pop0=W.aggregate(s).pop,neu0=region(s,"NEU").pop,jpn0=region(s,"JPN").pop;
 assert(region(s,"RUS").trade<25);testState(s);
-assert(s.security.external>0);
+assert.equal(W.Geo.relation(s,"RUS","UKR").phase,"conflict");
 for(let i=0;i<800;i++){let p=s.regions.map(r=>r.pop);W.step(s);for(let j=0;j<s.regions.length;j++){let r=s.regions[j],m=r.structure;close(r.pop,p[j]+m.births-m.deaths+m.migration);}if(i%20===0)testState(s);}
-testState(s);W.step(copy,800);assert.deepEqual(s,copy);assert(W.aggregate(s).pop<pop0*2.5);assert(region(s,"NEU").pop>neu0*.2);assert(region(s,"JPN").pop<jpn0);assert(region(s,"NEU").gdp/region(s,"NEU").pop<1e6);assert(s.security.external===0);
+testState(s);W.step(copy,800);assert.deepEqual(s,copy);assert(W.aggregate(s).pop<pop0*2.5);assert(region(s,"NEU").pop>neu0*.2);assert(region(s,"JPN").pop<jpn0);assert(region(s,"NEU").gdp/region(s,"NEU").pop<1e6);assert.equal(W.Geo.relation(s,"RUS","UKR").phase,"peace");
 const both=W.clone(s);W.step(both,992);testState(both);assert(region(both,"NEU").pop>1);
 const base=W.create(),under=W.clone(base);
 for(const world of [base,under]){const r=region(world,"USA");r.gov.mode="manual";r.civic.budgetMode="manual";}

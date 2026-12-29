@@ -45,7 +45,7 @@ function ensure(s){
  if(!Number.isFinite(s.structureVersion))s.structureVersion=1;
 }
 function need(r,threat=0){const m=r.structure,v=ddata(r.id),a=ageTotals(m.age),old=a.old/a.total,young=a.young/a.total,poverty=clamp(1-Math.log(Math.max(500,r.gdp/r.pop*1000)/500)/5,0,1);
- return {social:2.6+3.8*poverty+4*Math.max(0,m.inequality-.28),pension:old*33,health:3.3+old*11,education:2.6+young*8,research:.65+1.15*m.human,infra:2.1+1.8*(1-v.access)+1.2*Math.max(0,1-m.infra),defense:.75+1.7*threat+.28*v.military,admin:2.4+1.6*(1-m.institution)};
+ return {social:2.6+3.8*poverty+4*Math.max(0,m.inequality-.28),pension:old*33,health:3.3+old*11,education:2.6+young*8,research:.65+1.15*m.human,infra:2.1+1.8*(1-v.access)+1.2*Math.max(0,1-m.infra),defense:.75+1.7*threat+.28*v.military+(r.geo?.commitment||0),admin:2.4+1.6*(1-m.institution)};
 }
 function budget(r,threat=0){
  let w=F.shares(r.finance.weights),n=need(r,threat);
@@ -87,14 +87,16 @@ function advance(s,r,env){
  for(const [k,t] of Object.entries(taus))m[k]=mix(base[k],target[k],dt/t);
  // Conflict damages capital and public stocks; only aggregate economic consequences are represented.
  m.infra*=Math.exp(-.018*shock*dt);m.health*=Math.exp(-.008*shock*dt);m.institution*=Math.exp(-(.006*shock+.015*(r.civic?.unrest||0))*dt);
+ const grantRatio=(r.geo?.grantIn||0)*100/Math.max(1e-12,r.gdp*r.priceLevel);
+ m.infra=clamp(m.infra+1.1*grantRatio,0,1);m.health=clamp(m.health+.4*grantRatio,0,1);
  Object.assign(m,demography(r,base,target,shock));
  m.participation=mix(base.participation,clamp(.48+.19*m.human+.17*m.health+.06*m.social,.36,.91),dt/22);
  m.naturalUnemp=mix(base.naturalUnemp,clamp(3.0+5*(1-m.institution)+3*(1-m.human),2,16),dt/16);
  const realRate=env.eff-r.inflation,eq=naturalRate(r),rateGap=clamp(realRate-eq,-8,16);
  const legalImpact=r.civic?.domesticVersion?4.5*(r.civic.ruleLaw-r.civic.baseRuleLaw)-2.4*r.civic.unrest:0;
- const qInvest=clamp(v.investment+1.5*(z.invest-.8)+4*(m.infra-base.infra)+6*(m.institution-base.baseInstitution)-.55*rateGap-2.2*(1-v.access)-9*(r.gov?.stress||0)-6*shock+legalImpact,5,45);
+ const qInvest=clamp(v.investment+1.5*(z.invest-.8)+4*(m.infra-base.infra)+6*(m.institution-base.baseInstitution)-.55*rateGap-2.2*(1-v.access)-9*(r.gov?.stress||0)-6*shock-5*(r.geo?.financialIsolation||0)+legalImpact,5,45);
  m.investment=mix(base.investment,qInvest,.17);
- m.K=Math.max(1e-12,base.K*Math.exp(-(.045+.006*(1-v.access)+.005*v.climate+.025*shock)*dt)+r.gdp*m.investment/100*dt);
+ m.K=Math.max(1e-12,base.K*Math.exp(-(.045+.006*(1-v.access)+.005*v.climate+.025*shock)*dt)+r.gdp*m.investment/100*dt+.65*(r.geo?.grantIn||0)*100/r.priceLevel);
  const absorptive=(.1+.9*m.human)*(.1+.9*m.institution)*(.25+.75*m.infra);
  const regionalFrontier=env.frontier*(.60+.40*v.access);
  const gap=clamp(Math.log(Math.max(base.tech,regionalFrontier)/base.tech),0,4);
@@ -108,13 +110,13 @@ function advance(s,r,env){
  const fiscal=clamp((z.spend-z.tax+z.invest+z.transition)*.006,-.09,.10);
  const trade=clamp((env.nx-env.tradeRef)*.002+((env.importShare-env.importRef)*100)*.0015,-.09,.09);
  const supply=-.045*Math.max(0,(env.energy-100)/100)*(1-clamp(d.energy/2,0,1))-.015*Math.max(0,(env.food-100)/100);
- const utilTarget=clamp(1+fiscal+socialGap-.07*(r.civic?.unrest||0)-.010*rateGap+trade+supply-.13*(r.gov?.stress||0)-.022*Math.min(15,r.gov?.lossGDP||0)-.12*shock,.63,1.12);
+ const utilTarget=clamp(1+fiscal+socialGap-.07*(r.civic?.unrest||0)-.010*rateGap+trade+supply-.13*(r.gov?.stress||0)-.022*Math.min(15,r.gov?.lossGDP||0)-.12*shock-.045*(r.geo?.restrictions||0),.63,1.12);
  m.util=mix(base.util,utilTarget,.19);m.workers=getLabor(m);m.potential=unitGDP(r,m)/m.util;
  const gdp=unitGDP(r,m),pop=sum(m.age),growth=100*Math.expm1(4*Math.log(gdp/r.gdp));
  const contributions={technology:Math.log(m.tech/base.tech),capital:ALPHA*Math.log(m.K/base.K),human:(1-ALPHA)*Math.log(m.human/base.human),workers:(1-ALPHA)*Math.log(m.workers/base.workers),cycle:Math.log(m.util/base.util),environment:Math.log(m.damage/base.damage)};
  const lg=sum(Object.values(contributions));m.contrib=Object.fromEntries(Object.entries(contributions).map(([k,x])=>[k,x*(Math.abs(lg)>1e-12?growth/lg:400)]));m.lastGrowth=growth;m.initial=false;
  const unemployment=mix(r.unemployment,clamp(m.naturalUnemp+36*(1-m.util),1,30),.22);
- const inflation=mix(r.inflation,clamp(2+24*(m.util-1)-.13*rateGap+.045*(env.avgDuty-3)+.025*s.globals.friction+env.energyImpulse*.65+env.foodImpulse*.55+.6*(r.gov?.emergencyGDP||0)+1.8*shock,-5,35),.27);
+ const inflation=mix(r.inflation,clamp(2+24*(m.util-1)-.13*rateGap+.045*(env.avgDuty-3)+.025*s.globals.friction+env.energyImpulse*.65+env.foodImpulse*.55+.6*(r.gov?.emergencyGDP||0)+1.8*shock+1.2*(r.geo?.restrictions||0),-5,35),.27);
  const clean=clamp(r.clean+(.10+.24*z.transition+.0024*s.globals.carbon+.004*Math.max(0,env.energy-100))*(1-r.clean/100),0,99.5);
  const productivity=100*(m.tech/m.baseA)*Math.pow((m.K/m.baseK)/(m.workers/m.baseLabor),ALPHA)*Math.pow(m.human/m.baseHuman,1-ALPHA);
  const priceLevel=r.priceLevel*Math.pow(1+inflation/100,.25);

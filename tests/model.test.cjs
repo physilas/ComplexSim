@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 global.window=global;require("../data.js");require("../finance.js");require("../model.js");
 const W=global.WSL;
 const base=W.create(), initial=W.aggregate(base);
-assert.equal(base.regions.length,18);
+assert.equal(base.regions.length,19);
 assert.equal(W.quarter(0),"2023 · Q4");
 assert.equal(W.quarter(1),"2024 · Q1");
 assert(initial.gdp>90000&&initial.gdp<130000);

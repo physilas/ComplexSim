@@ -12,11 +12,11 @@ function ensure(s){
  }
 }
 function assess(r){
- const f=r.finance,l=f.last,v=F.stats(r),p=F.total(f),n=F.nominal(r),receipts=r.policy.tax*(G.WSLStructure?.taxFactor(r)||1)+(G.WSLTrade?(r.customs||0)/r.gdp*100-(r.customsRef||0):0),primary=receipts-r.policy.spend-r.policy.invest-r.policy.transition;
+ const f=r.finance,l=f.last,v=F.stats(r),p=F.total(f),n=F.nominal(r),receipts=r.policy.tax*(G.WSLStructure?.taxFactor(r)||1)+(G.WSLTrade?(r.customs||0)/r.gdp*100-(r.customsRef||0):0),primary=receipts-r.policy.spend-r.policy.invest-r.policy.transition-400*(r.geo?.grantOut||0)/n;
  const cost=F.coupon(f)*400/n, burden=cost/Math.max(1,receipts)*100;
  const debtGap=Math.max(0,r.debt-110), realDebtService=Math.max(0,v.coupon-r.growth-r.inflation);
  const rollover=sum(f.cohorts.filter(c=>c.due<=l.q+1).map(c=>c.p))/n*100;
- const stress=clamp(.0025*debtGap*Math.min(1,.12+realDebtService/9)+.013*Math.max(0,burden-18)+.017*Math.max(0,cost-primary-5)+.014*Math.max(0,rollover-6)+.65*Math.min(.5,r.gov.lossGDP/10)+.04*Math.max(0,r.gov.emergencyGDP),0,1);
+ const stress=clamp(.0025*debtGap*Math.min(1,.12+realDebtService/9)+.013*Math.max(0,burden-18)+.017*Math.max(0,cost-primary-5)+.014*Math.max(0,rollover-6)+.65*Math.min(.5,r.gov.lossGDP/10)+.04*Math.max(0,r.gov.emergencyGDP)+.14*(r.geo?.financialIsolation||0),0,1);
  return {stress,burden,primary,cost,rollover,capacity:n*(.19-.17*stress),debt:p};
 }
 // A local reduced-order forecast; no recursive call into the whole world solver.
@@ -42,7 +42,7 @@ function forecast(r,policy){
   }
   unemp+=.2*(clamp(structural?structural.naturalUnemp+36*(1-util):d.unemployment-.46*(growth-targetGrowth),1,30)-unemp);
   let revenue=policy.tax*(G.WSLStructure?.taxFactor(r)||1)+(G.WSLTrade?(r.customs||0)/r.gdp*100-(r.customsRef||0):0);
-  let balance=revenue-policy.spend-policy.invest-policy.transition-debt*avg/100;
+  let balance=revenue-policy.spend-policy.invest-policy.transition-debt*avg/100-400*(r.geo?.grantOut||0)/F.nominal(r);
   debt=Math.max(0,(debt-balance/4)/Math.pow((1+growth/100)*(1+inf/100),.25));
   const burden=debt*avg/Math.max(1,revenue);
   const debtPenalty=Math.max(0,debt-95)/55, interestPenalty=Math.max(0,burden-15)/15;
@@ -113,7 +113,7 @@ function plan(s,r,last,context){
  const a=assess(r),n=F.nominal(r);
  const gross=Math.max(0,a.rollover*n/100+sum(Object.values(last.expenses))+last.interest-last.receipts-r.finance.cash);
  let gap=Math.max(0,gross-a.capacity),support=[],available=0;
- const lenders=s.regions.filter(x=>x.id!==r.id&&context.remaining[x.id]>0);
+ const lenders=s.regions.filter(x=>x.id!==r.id&&context.remaining[x.id]>0&&(G.WSLGeo?.creditAccess(s,x.id,r.id)??1)>.25);
  if(gap>n*.004&&r.gov.mode==="auto"&&r.gov.stress>.58){
   available=sum(lenders.map(x=>context.remaining[x.id]));
  }
