@@ -187,8 +187,8 @@ function grants(s){
  const rs=s.regions,requests=[],paid=Object.fromEntries(ids.map(id=>[id,0])),got={...paid},capsIn={},capsOut={};
  for(const r of rs){
   r.geo.grantOut=0;r.geo.grantIn=0;
-  capsOut[r.id]=nominal(r)/4*.008*(1-.85*r.gov.stress);
-  capsIn[r.id]=nominal(r)/4*(.012+.085*r.geo.backlog+.022*r.civic.conflict)*Math.min(1,1.8*r.geo.backlog+1.5*r.civic.conflict);
+  capsOut[r.id]=F.usd(r,nominal(r))/4*.008*(1-.85*r.gov.stress);
+  capsIn[r.id]=F.usd(r,nominal(r))/4*(.012+.085*r.geo.backlog+.022*r.civic.conflict)*Math.min(1,1.8*r.geo.backlog+1.5*r.civic.conflict);
  }
  for(const a of rs)for(const b of rs)if(a.id!==b.id){
   const l=link(s,a.id,b.id),p=relation(s,a.id,b.id);
@@ -199,7 +199,7 @@ function grants(s){
    l.aidTarget=eligible&&p.conflict===0&&need>.06&&l.sanction<20&&a.gov.stress<.72?clamp(.65*need*(p.pact!=="none"?1:.45),0,.65):0;
   }
   if(p.phase==="conflict"||p.conflict>.10||l.sanction>=50||b.geo.backlog+b.civic.conflict<.01)continue;
-  const amount=nominal(a)/4*l.aidTarget/100;if(amount>0)requests.push({a:a.id,b:b.id,p:amount,l});
+  const amount=F.usd(a,nominal(a))/4*l.aidTarget/100;if(amount>0)requests.push({a:a.id,b:b.id,p:amount,l});
  }
  const from={},to={};
  for(const q of requests){from[q.a]=(from[q.a]||0)+q.p;to[q.b]=(to[q.b]||0)+q.p;}
@@ -208,7 +208,7 @@ function grants(s){
   q.l.lastGrant=amount;paid[q.a]+=amount;got[q.b]+=amount;
  }
  s.geo.grantTotal=sum(Object.values(paid));
- for(const r of rs){r.geo.grantIn=got[r.id];r.geo.grantOut=paid[r.id];}
+ for(const r of rs){r.geo.grantIn=got[r.id]/(G.WSLFX?.rate(r)??1);r.geo.grantOut=paid[r.id]/(G.WSLFX?.rate(r)??1);}
 }
 function prepare(s){
  ensure(s);advanceRelations(s);

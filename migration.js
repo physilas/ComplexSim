@@ -20,6 +20,7 @@ function migrateFinance(f,g=1){
  f.cash*=g;
  if(f.last){
   const l=f.last;
+  if(l.netByHolder){const row=l.netByHolder; l.netByHolder=row.map((x,i)=>x*g*(i===neuIndex?1-gShare:1));l.netByHolder.push(row[neuIndex]*g*gShare);}
   scaleNumbers(l,["gdp","receipts","customs","otherReceipts","interest","principal","issued","repaid","opening","closing","cashChange","haircut","rescue","emergency","aidReceived"],g);
   for(const k of Object.keys(l.expenses||{}))l.expenses[k]*=g;
   for(const k of ["interestTo","lossTo","supportFrom"])if(l[k]!==undefined)l[k]=splitMatrix(l[k],g);
@@ -49,6 +50,7 @@ function splitRegion(r,id,g,p){
 function expand(s){
  if(s.regions?.length===D.length){
   if(new Set(s.regions.map(r=>r.id)).size!==D.length||D.some(d=>!s.regions.some(r=>r.id===d.id)))throw Error("Ungültige Regionen");
+  s.regions=D.map(d=>s.regions.find(r=>r.id===d.id));
   return false;
  }
  if(!Array.isArray(s.regions)||s.regions.length!==oldIds.length||!oldIds.every((id,i)=>s.regions[i]?.id===id))throw Error("Unbekanntes Regionsformat");

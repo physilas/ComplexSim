@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");global.window=global;
-for(const m of ["data","finance","government","trade","structure-data","structure","politics","geopolitics","migration","model"])require("../"+m+".js");
+for(const m of ["data","finance","government","trade","structure-data","structure","politics","geopolitics","migration","currency","model"])require("../"+m+".js");
 const W=WSL,S=W.S,F=W.F,P=W.P,region=(s,id)=>s.regions.find(r=>r.id===id);
 const close=(a,b,tol=1e-8)=>assert(Math.abs(a-b)<tol*Math.max(1,Math.abs(a),Math.abs(b)),a+" != "+b);
 function testState(s){

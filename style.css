@@ -89,3 +89,15 @@ dialog{max-height:calc(100dvh - 26px);overflow:auto}
 .geo-table .finance-table th:nth-child(3){width:35%}
 .geo-event{margin:0;padding:9px 0;border-bottom:1px solid var(--line,#dbe4e4);font-size:.86rem}
 .geo-event small{display:block;color:var(--muted,#607883);font-variant-numeric:tabular-nums}
+
+/* Currency UI: fixed-width quotes and persistent controls, including narrow phones. */
+.fx-metrics dd{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.fx-metrics>div{min-height:44px}
+.fx-table .finance-table th:first-child{width:24%}
+.fx-table .finance-table th:nth-child(2){width:29%}
+.fx-table .finance-table th:nth-child(3){width:22%}
+.fx-table .finance-table th:nth-child(4){width:25%}
+.fx-table .finance-table td{font-variant-numeric:tabular-nums}
+
+.finance-display{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;color:var(--muted);font-size:.85rem}
+.finance-display select{max-width:60%;min-width:0}

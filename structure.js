@@ -110,13 +110,13 @@ function advance(s,r,env){
  const fiscal=clamp((z.spend-z.tax+z.invest+z.transition)*.006,-.09,.10);
  const trade=clamp((env.nx-env.tradeRef)*.002+((env.importShare-env.importRef)*100)*.0015,-.09,.09);
  const supply=-.045*Math.max(0,(env.energy-100)/100)*(1-clamp(d.energy/2,0,1))-.015*Math.max(0,(env.food-100)/100);
- const utilTarget=clamp(1+fiscal+socialGap-.07*(r.civic?.unrest||0)-.010*rateGap+trade+supply-.13*(r.gov?.stress||0)-.022*Math.min(15,r.gov?.lossGDP||0)-.12*shock-.045*(r.geo?.restrictions||0),.63,1.12);
+ const utilTarget=clamp(1+fiscal+socialGap-.07*(r.civic?.unrest||0)-.010*rateGap+trade+supply-.13*(r.gov?.stress||0)-.022*Math.min(15,r.gov?.lossGDP||0)-.12*shock-.045*(r.geo?.restrictions||0)-.006*Math.max(0,r.fx?.importInflation||0),.63,1.12);
  m.util=mix(base.util,utilTarget,.19);m.workers=getLabor(m);m.potential=unitGDP(r,m)/m.util;
  const gdp=unitGDP(r,m),pop=sum(m.age),growth=100*Math.expm1(4*Math.log(gdp/r.gdp));
  const contributions={technology:Math.log(m.tech/base.tech),capital:ALPHA*Math.log(m.K/base.K),human:(1-ALPHA)*Math.log(m.human/base.human),workers:(1-ALPHA)*Math.log(m.workers/base.workers),cycle:Math.log(m.util/base.util),environment:Math.log(m.damage/base.damage)};
  const lg=sum(Object.values(contributions));m.contrib=Object.fromEntries(Object.entries(contributions).map(([k,x])=>[k,x*(Math.abs(lg)>1e-12?growth/lg:400)]));m.lastGrowth=growth;m.initial=false;
  const unemployment=mix(r.unemployment,clamp(m.naturalUnemp+36*(1-m.util),1,30),.22);
- const inflation=mix(r.inflation,clamp(2+24*(m.util-1)-.13*rateGap+.045*(env.avgDuty-3)+.025*s.globals.friction+env.energyImpulse*.65+env.foodImpulse*.55+.6*(r.gov?.emergencyGDP||0)+1.8*shock+1.2*(r.geo?.restrictions||0),-5,35),.27);
+ const inflation=mix(r.inflation,clamp(2+24*(m.util-1)-.13*rateGap+.045*(env.avgDuty-3)+.025*s.globals.friction+env.energyImpulse*.65+env.foodImpulse*.55+.6*(r.gov?.emergencyGDP||0)+1.8*shock+1.2*(r.geo?.restrictions||0)+(r.fx?.importInflation||0)+(r.fx?.liquidityImpulse||0),-5,35),.27);
  const clean=clamp(r.clean+(.10+.24*z.transition+.0024*s.globals.carbon+.004*Math.max(0,env.energy-100))*(1-r.clean/100),0,99.5);
  const productivity=100*(m.tech/m.baseA)*Math.pow((m.K/m.baseK)/(m.workers/m.baseLabor),ALPHA)*Math.pow(m.human/m.baseHuman,1-ALPHA);
  const priceLevel=r.priceLevel*Math.pow(1+inflation/100,.25);

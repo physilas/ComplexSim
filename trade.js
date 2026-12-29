@@ -49,7 +49,7 @@ function evaluate(s,a,b,base){
  try{p.agreement=true;ab.extra=0;ba.extra=0;after=W.tradeCalc(s);}finally{[p.agreement,ab.extra,ba.extra]=saved;}
  const result={};
  for(const x of [r,o]){
-  const i=x.id,di=(after.imports[i]-base.imports[i])/x.gdp*100,de=(after.exports[i]-base.exports[i])/x.gdp*100,dx=(after.customs[i]-base.customs[i])/x.gdp*100;
+  const i=x.id,di=(after.imports[i]-base.imports[i])/x.gdp*100,de=(after.exports[i]-base.exports[i])/x.gdp*100,dx=G.WSLFX&&x.fx?(after.customsUSD[i]-base.customsUSD[i])/G.WSLFX.usdGDP(x)*100:(after.customs[i]-base.customs[i])/x.gdp*100;
   const growth=.18*(de-di)+.30*di;
   const inf=.065*(after.avgDuties[i]-base.avgDuties[i]);
   const score=growth-.20*inf+.11*dx-.05*Math.max(0,di)*by[i].industry;

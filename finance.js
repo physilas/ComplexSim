@@ -1,5 +1,5 @@
-/* Nominal sovereign-debt accounting. Amounts in model billion USD, flows per quarter.
-   Creditors pool fungible bond holdings across maturities; no exchange rates or mark-to-market. */
+/* Nominal sovereign-debt accounting. Amounts in normalized issuer currency billions, flows per quarter.
+   Creditors pool fungible local-currency bond holdings across maturities; USD valuation is separate. */
 (function(G){
 "use strict";
 const D=G.REGIONS, ids=D.map(d=>d.id), idx=Object.fromEntries(ids.map((id,i)=>[id,i]));
@@ -11,6 +11,7 @@ const BUDGET=[
  ["defense","Verteidigung",7,"#8b9a73"],["admin","Verwaltung & Sonstiges",20,"#8a9ca5"]
 ];
 const nominal=r=>r.gdp*r.priceLevel/100;
+const usd=(r,x,flow=false)=>G.WSLFX?.usd(r,x,flow)??x;
 const total=f=>sum(f.cohorts.map(c=>c.p));
 const coupon=f=>sum(f.cohorts.map(c=>c.p*c.rate/100/4));
 const zero=()=>D.map(()=>TYPES.map(()=>0));
@@ -21,11 +22,12 @@ const initialWeights=r=>{
  return weights;
 };
 function shares(weights){let t=sum(BUDGET.map(([k])=>weights[k]));return Object.fromEntries(BUDGET.map(([k,,v])=>[k,t?weights[k]/t:v/100]));}
-function yieldRate(r,eff=r.effRate){return clamp(.55*eff+.7+.012*Math.max(0,r.debt-80)+7*(r.gov?.stress||0)+2.5*(r.geo?.financialIsolation||0),.2,35);}
+function yieldRate(r,eff=r.effRate){return clamp(.55*eff+.7+.012*Math.max(0,r.debt-80)+7*(r.gov?.stress||0)+2.5*(r.geo?.financialIsolation||0)+1.6*(r.fx?.risk||0),.2,35);}
 function allocation(s,r){
- const domestic=clamp(.48+.15*Math.log10(Math.max(1,r.gdp/1000))+.10*(r.effRate<3)-.007*Math.max(0,yieldRate(r)-5),.30,.85);
- const weights=s.regions.map(other=>other.id===r.id?0:Math.pow(nominal(other),.67)*(0.55+(.65*other.productivity/100)**.25)/(1+.025*Math.max(0,other.debt-100))*(G.WSLGeo?.creditAccess(s,other.id,r.id)??1));
- const denom=sum(weights);
+ const baselineDomestic=clamp(.48+.15*Math.log10(Math.max(1,r.gdp/1000))+.10*(r.effRate<3)-.007*Math.max(0,yieldRate(r)-5),.30,.85);
+ const raw=s.regions.map(other=>other.id===r.id?0:Math.pow(usd(other,nominal(other)),.67)*(0.55+(.65*other.productivity/100)**.25)/(1+.025*Math.max(0,other.debt-100)) );
+ const weights=raw.map((w,i)=>w*(G.WSLGeo?.creditAccess(s,s.regions[i].id,r.id)??1)*(G.WSLFX?.credit(s.regions[i],r)??1));
+ const denom=sum(weights),domestic=r.fx?1-(1-baselineDomestic)*clamp(denom/Math.max(1e-100,sum(raw)),0,1):baselineDomestic;
  return s.regions.map((other,i)=>{
   const local=other.id===r.id, fraction=local?(denom>0?domestic:1):denom>0?(1-domestic)*weights[i]/denom:0;
   const types=local?[.16,.29,.30,.21,.04]:[.06,.22,.38,.20,.14];
@@ -52,9 +54,10 @@ function expensePlan(r,n){
 function snapshot(s,r,trade){
  let f=r.finance,n=nominal(r)/4,p=total(f),interest=coupon(f),expenses=expensePlan(r,n);
  let interestTo=f.holdings.map(row=>row.map(x=>p?interest*x/p:0));
- const customs=G.WSLTrade?(trade?.customs?.[r.id]??r.customs??0)*r.priceLevel/100/4:0;
+ const rawCustoms=trade?.customs?.[r.id]??r.customs??0;
+ const customs=G.WSLTrade?(r.fx&&trade?.customsUSD?.[r.id]!==undefined?trade.customsUSD[r.id]/G.WSLFX.rate(r):r.fx&&r.customsNominal!==undefined?r.customsNominal:rawCustoms*r.priceLevel/100)/4:0;
  const otherReceipts=n*Math.max(0,r.policy.tax*(G.WSLStructure?.taxFactor(r)||1)-(G.WSLTrade?(r.customsRef||0):0))/100;
- return {q:s.q,gdp:n*4,receipts:otherReceipts+customs+(r.geo?.grantIn||0),aidReceived:r.geo?.grantIn||0,customs,otherReceipts,expenses,interest,interestTo,principal:0,issued:0,repaid:0,opening:p,closing:p,cashChange:0,initial:true,marketYield:yieldRate(r)};
+ return {q:s.q,fxRate:G.WSLFX?.rate(r)??1,gdp:n*4,receipts:otherReceipts+customs+(r.geo?.grantIn||0),aidReceived:r.geo?.grantIn||0,customs,otherReceipts,expenses,interest,interestTo,principal:0,issued:0,repaid:0,opening:p,closing:p,cashChange:0,initial:true,marketYield:yieldRate(r)};
 }
 function initialize(s,r){
  let p=Math.max(0,r.debt)*nominal(r)/100,rate=yieldRate(r);
@@ -68,7 +71,7 @@ function valid(f,q){
  Array.isArray(f.cohorts)&&f.cohorts.length<=40&&f.cohorts.every(c=>Number.isFinite(c.p)&&c.p>=0&&Number.isFinite(c.rate)&&c.rate>=0&&Number.isInteger(c.due)&&c.due>q&&c.due<=q+40)&&
  matrixValid(f.holdings)&&Math.abs(sum(f.holdings.map(sum))-total(f))<=1e-8*Math.max(1,total(f))&&
  f.last&&Number.isFinite(f.last.gdp)&&f.last.gdp>0&&["receipts","interest","principal","issued","repaid","opening","closing","cashChange","marketYield"].every(k=>Number.isFinite(f.last[k]))&&
- [...BUDGET.map(x=>x[0]),"invest","transition"].every(k=>Number.isFinite(f.last.expenses?.[k])&&f.last.expenses[k]>=0)&&["aid","reconstruction"].every(k=>f.last.expenses[k]===undefined||(Number.isFinite(f.last.expenses[k])&&f.last.expenses[k]>=0))&&matrixValid(f.last.interestTo)&&["haircut","rescue","emergency","customs","otherReceipts","aidReceived"].every(k=>f.last[k]===undefined||(Number.isFinite(f.last[k])&&f.last[k]>=0))&&["lossTo","supportFrom"].every(k=>f.last[k]===undefined||matrixValid(f.last[k]));
+ [...BUDGET.map(x=>x[0]),"invest","transition"].every(k=>Number.isFinite(f.last.expenses?.[k])&&f.last.expenses[k]>=0)&&["aid","reconstruction"].every(k=>f.last.expenses[k]===undefined||(Number.isFinite(f.last.expenses[k])&&f.last.expenses[k]>=0))&&matrixValid(f.last.interestTo)&&["haircut","rescue","emergency","customs","otherReceipts","aidReceived"].every(k=>f.last[k]===undefined||(Number.isFinite(f.last[k])&&f.last[k]>=0))&&["lossTo","supportFrom"].every(k=>f.last[k]===undefined||matrixValid(f.last[k]))&&(f.last.fxRate===undefined||(Number.isFinite(f.last.fxRate)&&f.last.fxRate>0))&&(f.last.netByHolder===undefined||(Array.isArray(f.last.netByHolder)&&f.last.netByHolder.length===D.length&&f.last.netByHolder.every(Number.isFinite)));
 }
 function matrixValid(m){return Array.isArray(m)&&m.length===D.length&&m.every(row=>Array.isArray(row)&&row.length===TYPES.length&&row.every(x=>Number.isFinite(x)&&x>=0));}
 function ensure(s){for(const r of s.regions){if(!r.finance)initialize(s,r);else{
@@ -81,7 +84,7 @@ function ensure(s){for(const r of s.regions){if(!r.finance)initialize(s,r);else{
 }}}
 function balance(last){return (last.receipts-sum(Object.values(last.expenses))-last.interest)/last.gdp*400;}
 function settle(s,r,next,context){
- const f=r.finance,q=s.q+1,opening=total(f),last=snapshot(s,r,context?.trade);
+ const f=r.finance,q=s.q+1,opening=total(f),last=snapshot(s,r,context?.trade),before=f.holdings.map(sum);
  last.q=q;last.initial=false;last.marketYield=yieldRate(r,next.effRate);
  last.haircut=0;last.rescue=0;last.emergency=0;last.lossTo=zero();last.supportFrom=zero();
  const plan=context?G.WSLGov.plan(s,r,last,context):{haircut:0,support:[],capacity:Infinity};
@@ -109,6 +112,7 @@ function settle(s,r,next,context){
  }
  else if(need<0){const outstanding=total(f);buyback=Math.min(-need,outstanding);if(outstanding>0){reduceHoldings(f,buyback,outstanding);f.cohorts=f.cohorts.map(c=>({...c,p:c.p*(1-buyback/outstanding)})).filter(c=>c.p>0);}f.cash+=-need-buyback;}
  Object.assign(last,{principal:maturity,issued,repaid:maturity+buyback,closing:total(f),cashChange:f.cash-cashBefore});
+ last.netByHolder=f.holdings.map((row,i)=>sum(row)-before[i]+sum(last.lossTo[i]));
  f.last=last;next.finance=f;next.debt=last.closing/nominal(next)*100;next.balance=balance(last);
 }
 function stats(r){
@@ -118,12 +122,12 @@ function stats(r){
 function creditors(r){
  const f=r.finance,p=total(f);return D.map((d,i)=>({id:d.id,amount:sum(f.holdings[i]),share:p?sum(f.holdings[i])/p*100:0,types:f.holdings[i],interest:sum(f.last.interestTo[i])*4,interestTypes:f.last.interestTo[i].map(x=>4*x)}));
 }
-function assets(s,holder){const i=idx[holder];return s.regions.map(r=>({id:r.id,amount:sum(r.finance.holdings[i]),types:r.finance.holdings[i],interest:sum(r.finance.last.interestTo[i])*4}));}
+function assets(s,holder){const i=idx[holder];return s.regions.map(r=>({id:r.id,amount:usd(r,sum(r.finance.holdings[i])),types:r.finance.holdings[i].map(x=>usd(r,x)),interest:usd(r,sum(r.finance.last.interestTo[i])*4,true)}));}
 function householdStats(s,holder){
  const r=s.regions.find(x=>x.id===holder),a=sum(assets(s,holder).map(x=>x.types[0]));
  // Explicit behavioural assumption: typical direct bond owner holds at least 0.6 annual GDP per capita.
- const participation=clamp(a/nominal(r)/.6,0,.65);
+ const participation=clamp(a/usd(r,nominal(r))/.6,0,.65);
  return {amount:a,participation:100*participation,owners:r.pop*participation};
 }
-G.WSLFinance={TYPES,BUDGET,nominal,total,coupon,shares,initialWeights,yieldRate,ensure,initialize,settle,stats,creditors,assets,householdStats,expensePlan,balance,valid};
+G.WSLFinance={TYPES,BUDGET,nominal,usd,total,coupon,shares,initialWeights,yieldRate,ensure,initialize,settle,stats,creditors,assets,householdStats,expensePlan,balance,valid};
 })(window);
