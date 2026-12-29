@@ -23,6 +23,7 @@ function assess(r){
 function forecast(r,policy){
  const d=by[r.id],start=r.policy,base=r.gov;
  let growth=r.growth,inf=r.inflation,unemp=r.unemployment,debt=r.debt,avg=F.stats(r).coupon,eff=r.effRate,score=0,util=r.structure?.util||1;
+ const political=r.civic?.domesticVersion?G.WSLPolitics.policyEvaluation(r,policy):null,g=political?.goals||{growth:1,prices:1,jobs:1,solvency:1,services:1,tax:1,climate:1,security:1,integrity:1};
  const structural=r.structure,capitalTrend=structural?Object.entries(structural.contrib).filter(([k])=>k!=="cycle").reduce((v,[,x])=>v+x,0):0;
  const targetGrowth=structural?clamp(structural.initial?r.growth:capitalTrend,-3,6):clamp(d.growth*.25+2.1,1.3,4.0);
  for(let t=0;t<8;t++){
@@ -32,26 +33,31 @@ function forecast(r,policy){
   avg+=.055*(clamp(.55*eff+.7+.012*Math.max(0,debt-80)+7*creditRisk,.2,35)-avg);
   if(structural){
    const eq=G.WSLStructure.naturalRate(r),realGap=clamp(eff-inf-eq,-8,16);
-   const target=clamp(structural.util+.006*(policy.spend-start.spend-policy.tax+start.tax+policy.invest-start.invest)-.010*(eff-r.effRate)-.10*(creditRisk-base.stress)-.002*Math.max(0,debt-r.debt),.63,1.12);
+   const target=clamp(structural.util+.006*(policy.spend-start.spend-policy.tax+start.tax+policy.invest-start.invest+policy.transition-start.transition)-.010*(eff-r.effRate)-.10*(creditRisk-base.stress)-.002*Math.max(0,debt-r.debt),.63,1.12);
    const next=util+.19*(target-util);growth=clamp(targetGrowth+400*Math.log(next/util),-15,15);util=next;
    inf+=.27*(clamp(2+24*(util-1)-.13*realGap+.045*(policy.tariff-3),-5,35)-inf);
   }else{
    growth+=.30*(clamp(r.growth+fiscal-.28*(eff-r.effRate)-.010*(debt-r.debt)-.8*creditRisk,-12,10)-growth);
    inf+=.27*(clamp(2.2+.22*(growth-targetGrowth)-.35*(eff-d.rate)+.065*(policy.tariff-3),-5,35)-inf);
   }
-  unemp+=.2*(clamp(d.unemployment-.46*(growth-targetGrowth),1,30)-unemp);
+  unemp+=.2*(clamp(structural?structural.naturalUnemp+36*(1-util):d.unemployment-.46*(growth-targetGrowth),1,30)-unemp);
   let revenue=policy.tax*(G.WSLStructure?.taxFactor(r)||1)+(G.WSLTrade?(r.customs||0)/r.gdp*100-(r.customsRef||0):0);
   let balance=revenue-policy.spend-policy.invest-policy.transition-debt*avg/100;
   debt=Math.max(0,(debt-balance/4)/Math.pow((1+growth/100)*(1+inf/100),.25));
   const burden=debt*avg/Math.max(1,revenue);
   const debtPenalty=Math.max(0,debt-95)/55, interestPenalty=Math.max(0,burden-15)/15;
   const riskWeight=1+4*base.stress+(base.program>0?2:0);
-  const civic=r.civic,need=civic?Object.values(G.WSLStructure.need(r,civic.threat)).reduce((a,b)=>a+b,0):0;
-  const serviceCost=civic?(.07+.09*(1-civic.support))*Math.max(0,need-policy.spend)**2+.02*Math.max(0,policy.tax-d.tax)**2:0;
-  score+=(serviceCost+.9*((inf-2.2)/4)**2+.75*(Math.max(0,targetGrowth-growth)/3)**2+.45*(Math.max(0,unemp-d.unemployment)/3)**2+riskWeight*(.14*debtPenalty**2+.65*interestPenalty**2+.07*Math.max(0,-balance-2)**2)/3-.09*Math.min(5,growth)+.025*((policy.tax-d.tax)/3)**2+.02*((policy.spend-(d.tax-.8))/3)**2+.10*Math.max(0,balance-2-(debt>70?3:0))**2)*(.94**t);
+  const civic=r.civic,need=civic&&!political?Object.values(G.WSLStructure.need(r,civic.threat)).reduce((a,b)=>a+b,0):0;
+  // A social government places greater weight on service coverage and jobs;
+  // a fiscal conservative on taxation and debt; others on climate or investment.
+  const serviceCost=political?g.services*2.15*political.service+(.6+.8*(1-civic.support))*political.political+.020*g.climate*political.climate+.012*g.tax*political.tax**2:civic?(.07+.09*(1-civic.support))*Math.max(0,need-policy.spend)**2+.02*Math.max(0,policy.tax-d.tax)**2:0;
+  const investmentCost=political ? .028*g.growth*Math.max(0,2.4-policy.invest)**2:0;
+  const securityCost=political?g.security*.55*civic.threat*political.defense:0;
+  const integrityCost=political?g.integrity*.21*political.admin:0;
+  score+=(serviceCost+investmentCost+securityCost+integrityCost+.9*g.prices*((inf-2.2)/4)**2+.75*g.growth*(Math.max(0,targetGrowth-growth)/3)**2+.45*g.jobs*(Math.max(0,unemp-(structural?.naturalUnemp??d.unemployment))/3)**2+riskWeight*g.solvency*(.14*debtPenalty**2+.65*interestPenalty**2+.07*Math.max(0,-balance-2)**2)/3-.09*g.growth*Math.min(5,growth)+.025*g.tax*((policy.tax-d.tax)/3)**2+.02*((policy.spend-(d.tax-.8))/3)**2+.10*Math.max(0,balance-2-(debt>70?3:0))**2)*(.94**t);
  }
- score+=.17*Math.abs(policy.rate-start.rate)+.15*Math.abs(policy.tax-start.tax)+.15*Math.abs(policy.spend-start.spend)+.18*Math.abs(policy.invest-start.invest);
- return {score,growth,inf,debt};
+ score+=.17*Math.abs(policy.rate-start.rate)+.15*Math.abs(policy.tax-start.tax)+.15*Math.abs(policy.spend-start.spend)+.18*Math.abs(policy.invest-start.invest)+.18*Math.abs(policy.transition-start.transition)+(political?.friction||0);
+ return {score,growth,inf,debt,unemp};
 }
 function choose(s,r){
  const g=r.gov,z=r.policy,d=by[r.id];
@@ -64,18 +70,28 @@ function choose(s,r){
  ["Stabilisierungspaket",{tax:2,spend:-2,rate:r.inflation>5?.5:-.5}],
  ["Wachstumsprogramm",{invest:1,tax:.5,spend:-.5}],["Haushalt normalisieren",{tax:Math.sign(d.tax-z.tax),spend:Math.sign(d.tax-.8-z.spend)}]
  ];
+ if(r.civic?.domesticVersion){
+  changes.push(["Sozialer Ausgleich",{spend:1.5,tax:.5}],["Abgabenentlastung",{tax:-1,spend:-.5}],["Investitionsprogramm",{invest:1,tax:.5}],["Investitionsförderung kürzen",{invest:-.5}],["Energiewende beschleunigen",{transition:.5}],["Energiewende gegenfinanzieren",{transition:1,tax:1}],["Energiewende-Ausgaben reduzieren",{transition:-.5}],["Schulden und Zinsen stabilisieren",{tax:1.5,spend:-.5,invest:-.5,transition:-.5}]);
+ }
  if(g.stress>.65||g.program>0)changes.push(["Krisenkonsolidierung",{tax:3,spend:-3,invest:-.5}]);
+ const structuralNeed=r.civic?.domesticVersion?Object.values(G.WSLStructure.need(r,r.civic.threat)).reduce((a,b)=>a+b,0):0;
  const candidates=changes.map(([name,delta])=>{
-  let p={...z};for(const [k,v] of Object.entries(delta)){const limits={rate:[0,25],tax:[10,60],spend:[10,60],invest:[0,8]};p[k]=clamp(p[k]+v,...limits[k]);}
+  let p={...z};for(const [k,v] of Object.entries(delta)){const limits={rate:[0,25],tax:[10,60],spend:[10,60],invest:[0,8],transition:[0,8]};p[k]=clamp(p[k]+v,...limits[k]);}
   // Avoid implausible unlimited taxation/cuts; crisis targets can depart further from start.
-  p.tax=clamp(p.tax,Math.min(z.tax,Math.max(10,d.tax-6)),Math.max(z.tax,Math.min(60,d.tax+(g.stress>.65||g.program>0?15:7))));
-  p.spend=clamp(p.spend,Math.min(z.spend,Math.max(10,d.tax-(g.stress>.65||g.program>0?10:4))),Math.max(z.spend,Math.min(60,d.tax+8)));
+  p.tax=clamp(p.tax,Math.min(z.tax,Math.max(10,d.tax-6)),Math.max(z.tax,Math.min(60,d.tax+(g.stress>.65||g.program>0?15:7)+(structuralNeed?Math.min(5,Math.max(0,structuralNeed-d.tax)):0))));
+  p.spend=clamp(p.spend,Math.min(z.spend,Math.max(10,d.tax-(g.stress>.65||g.program>0?10:4))),Math.max(z.spend,Math.min(60,Math.max(d.tax+8,structuralNeed+3))));
   return {name,p,...forecast(r,p)};
  });
  const best=candidates.reduce((a,b)=>b.score<a.score-.015?b:a);
- const action=Object.keys(z).filter(k=>z[k]!==best.p[k]).map(k=>({tax:"Einnahmen",spend:"Primärausgaben",rate:"Leitzins",invest:"Investitionen"}[k]||k)+": "+best.p[k].toFixed(1)+" %");
+ const action=Object.keys(z).filter(k=>z[k]!==best.p[k]).map(k=>({tax:"Einnahmen",spend:"Primärausgaben",rate:"Leitzins",invest:"Investitionen",transition:"Energiewende"}[k]||k)+": "+best.p[k].toFixed(1)+" %");
  g.lastDecision=s.q;g.decision=best.name+(action.length?" · "+action.join(", "):"");
- g.projection={growth:best.growth,inflation:best.inf,debt:best.debt};
+ g.projection={growth:best.growth,inflation:best.inf,debt:best.debt,unemployment:best.unemp};
+ if(r.civic?.domesticVersion){
+  const base=candidates[0],p=G.WSLPolitics.priorities(r),labels={growth:"Wachstum",prices:"Preisstabilität",jobs:"Beschäftigung",solvency:"Schuldentragfähigkeit",services:"Staatsleistungen",tax:"Steuerentlastung",climate:"Klimaschutz",security:"Sicherheit",integrity:"Rechtsstaat"};
+  const goals=Object.keys(p.goals).sort((a,b)=>p.goals[b]-p.goals[a]).slice(0,3).map(k=>labels[k]);
+  g.analysis={goals,capacity:p.capacity,baseline:base.score,selected:best.score,alternatives:candidates.slice().sort((a,b)=>a.score-b.score).slice(0,4).map(x=>({name:x.name,score:x.score,growth:x.growth,inflation:x.inf,debt:x.debt,chosen:x===best})),
+   reason:(action.length?"Maßnahme senkt den gewichteten Modell-Zielkonflikt.":"Keine getestete Änderung verbessert die Modellziele ausreichend.")+(g.stress>.62?" Finanzierungsstress hat Vorrang.":"")};
+ }
  if(action.length){r.policy=best.p;G.WSL.log(s,by[r.id].short+" · Autopolitik: "+g.decision);}
 }
 function prepare(s){

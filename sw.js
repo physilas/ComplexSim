@@ -1,5 +1,5 @@
 "use strict";
-const VERSION="1.5.0";
+const VERSION="1.6.0";
 const CACHE="world-systems-lab-v"+VERSION;
 const asset=name=>"./"+name+"?v="+VERSION;
 const INDEX=asset("index.html");

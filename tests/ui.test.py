@@ -118,6 +118,24 @@ def run(root, port):
         assert page.evaluate('_struct===document.querySelector("[data-struct=population]")')
         page.locator(".region-tabs [data-page=politics]").click()
         page.wait_for_selector("#security-partner")
+        assert page.locator("[data-politics^=group-satisfaction-]").count()==5
+        assert page.locator("[data-politics^=seat-]").count()==5
+        assert page.evaluate('Array.from(document.querySelectorAll(".domestic-table .table-wrap")).every(e=>e.scrollWidth<=e.clientWidth+1)')
+        assert page.locator("#political-course").is_disabled()
+        page.select_option("#political-mode","manual")
+        assert not page.locator("#political-course").is_disabled()
+        page.select_option("#political-course","green")
+        page.select_option("#institution-reform","checks")
+        page.evaluate('window._politicalNodes=[document.getElementById("political-course"),document.getElementById("institution-reform"),document.querySelector("[data-politics=ruleLaw]")]')
+        assert page.locator('[data-politics="profile"]').inner_text()=="Nachhaltigkeit & Zukunft"
+        page.locator("details.decision-detail summary").click()
+        page.locator("#year-btn").evaluate("e=>e.click()")
+        assert page.evaluate('_politicalNodes[0]===document.getElementById("political-course") && _politicalNodes[1]===document.getElementById("institution-reform") && _politicalNodes[2]===document.querySelector("[data-politics=ruleLaw]")')
+        assert page.locator("#political-course").input_value()=="green"
+        assert page.locator("#institution-reform").input_value()=="checks"
+        assert page.locator("details.decision-detail").evaluate("e=>e.open")
+        assert page.locator('[data-gov="goals"]').inner_text()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
         page.select_option("#security-partner","CHN")
         page.locator("#peace-dialogue").click()
         assert page.locator("#peace-dialogue").is_disabled()
