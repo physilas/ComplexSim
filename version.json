@@ -1,4 +1,4 @@
 {
-  "version": "1.8.0",
-  "notes": "Währungen, Wechselkurse und Devisenreserven; autonome oder manuelle Zentralbankpolitik, Kursbindungen, Kapitalströme und konsistente USD-Bewertung."
+  "version": "1.9.0",
+  "notes": "Dynamische Demografie: reale Alters- und Geschlechtsstruktur, Familienpolitik, altersabhängige Sterblichkeit, Gesundheits- und Bildungswirkungen sowie bilaterale Migration."
 }

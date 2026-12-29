@@ -101,3 +101,24 @@ dialog{max-height:calc(100dvh - 26px);overflow:auto}
 
 .finance-display{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;color:var(--muted);font-size:.85rem}
 .finance-display select{max-width:60%;min-width:0}
+
+/* v1.9 stable, sex-specific age pyramid and demographic controls */
+.demo-pyramid .age-row{grid-template-columns:46px minmax(0,1fr) 40px minmax(0,1fr) 46px;gap:4px;line-height:1.35;min-height:20px}
+.demo-pyramid .age-row>small{text-align:center;white-space:nowrap;font-size:10px;color:var(--muted)}
+.demo-pyramid .age-row>b{font-size:10px;white-space:nowrap}
+.demo-pyramid .age-row>b:last-child{text-align:left}
+.demo-pyramid .age-track{background:#e8eeee;height:12px;border-radius:2px;display:flex}
+.demo-pyramid .age-track.left{justify-content:flex-end}
+.demo-pyramid .age-track.left i{background:#bc7988;border-radius:2px 0 0 2px}
+.demo-pyramid .age-track.right i{background:#43889c;border-radius:0 2px 2px 0}
+.demo-age-header{display:grid;grid-template-columns:1fr 40px 1fr;gap:6px;align-items:center;text-align:center;color:var(--muted);font-size:11px;font-weight:650;margin-bottom:6px}
+.demo-age-header span:first-child{color:#a65d72}
+.demo-age-header span:last-child{color:#397687}
+.demo-pyramid .footnote{padding:9px 0 0;margin:0}
+.demo-metrics dd{white-space:nowrap;font-variant-numeric:tabular-nums}
+.demo-metrics dt{min-width:0}
+.demo-controls input[type=range]{width:100%;accent-color:var(--accent)}
+#demo-metric,#demo-partner{width:100%;max-width:100%}
+@media(max-width:420px){.demo-pyramid .age-row{grid-template-columns:39px minmax(0,1fr) 34px minmax(0,1fr) 39px;gap:3px}.demo-age-header{grid-template-columns:1fr 34px 1fr}.demo-metrics dt{font-size:12px}.demo-metrics dd{font-size:12px}}
+.demo-jump{margin-bottom:14px;max-width:480px}
+#demography-policy{scroll-margin-top:160px}

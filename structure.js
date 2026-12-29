@@ -25,7 +25,7 @@ function getLabor(m){let p=ageTotals(m.age);return Math.max(1e-12,p.working*m.pa
 function unitGDP(r,m,damage=m.damage||1){return m.tech*Math.pow(m.K,ALPHA)*Math.pow(Math.max(1e-12,m.human*getLabor(m)),1-ALPHA)*damage*m.util;}
 function init(r,s){
  const v=ddata(r.id),ln=Math.log(Math.max(400,r.gdp/r.pop*1000)/1000);
- const m={beginQ:s.q,age:cohorts(r.pop,v),fertility:v.fertility,life:v.life,participation:clamp(v.participation/100*(1-v.young/100)/(1-(v.young+v.old)/100),.36,.91),naturalUnemp:clamp(r.unemployment,2,18),
+ const m={beginQ:s.q,age:s.q===0&&G.WSLDemography?G.WSLDemography.initialAge(r):cohorts(r.pop,v),fertility:v.fertility,life:v.life,participation:clamp(v.participation/100*(1-v.young/100)/(1-(v.young+v.old)/100),.36,.91),naturalUnemp:clamp(r.unemployment,2,18),
   K:r.gdp*clamp(v.investment/100/.075,2.1,5.2),tech:1,util:1,damage:1,
   human:clamp(.24+.27*v.school/100+.005*(v.life-50)+.02*ln,.28,.96),
   health:clamp((v.life-45)/43,.27,.98),infra:clamp(.48*v.internet/100+.45*v.electricity/100+.07*v.access,.19,.99),
@@ -59,7 +59,8 @@ function serviceTargets(r,m,policy,threat){
  const political=r.civic,integrity=political?.domesticVersion?(.85+.15*political.integrity)/(.85+.15*political.baseIntegrity):1;
  const efficiency=(.66+.34*m.institution)*integrity;
  return Object.fromEntries(KEYS.map(k=>{
-  const ratio=policy.spend*(w[k]||0)/Math.max(.01,p[k]),sat=(1-Math.exp(-ratio))/(1-Math.exp(-1)),capacity=k==="defense"?(.6+.4*m.institution):k==="admin"?(.8+.2*afford):efficiency*afford;
+  const partition=k==="social"&&r.demography?(1-r.demography.familyShare/100)/.75:1;
+  const ratio=policy.spend*(w[k]||0)*partition/Math.max(.01,p[k]),sat=(1-Math.exp(-ratio))/(1-Math.exp(-1)),capacity=k==="defense"?(.6+.4*m.institution):k==="admin"?(.8+.2*afford):efficiency*afford;
   return [stockOf[k],clamp(.04+.96*sat*capacity,.04,.995)];
  }));
 }
@@ -89,7 +90,8 @@ function advance(s,r,env){
  m.infra*=Math.exp(-.018*shock*dt);m.health*=Math.exp(-.008*shock*dt);m.institution*=Math.exp(-(.006*shock+.015*(r.civic?.unrest||0))*dt);
  const grantRatio=(r.geo?.grantIn||0)*100/Math.max(1e-12,r.gdp*r.priceLevel);
  m.infra=clamp(m.infra+1.1*grantRatio,0,1);m.health=clamp(m.health+.4*grantRatio,0,1);
- Object.assign(m,demography(r,base,target,shock));
+ Object.assign(m,env.demo?.structure??demography(r,base,target,shock));
+ if(env.demo?.incomingWorkers>0){const from=env.demo.incomingWorkers,working=ageTotals(m.age).working;m.human=clamp((m.human*Math.max(0,working-from)+env.demo.incomingHuman)/Math.max(1e-100,working),.04,.995);}
  m.participation=mix(base.participation,clamp(.48+.19*m.human+.17*m.health+.06*m.social,.36,.91),dt/22);
  m.naturalUnemp=mix(base.naturalUnemp,clamp(3.0+5*(1-m.institution)+3*(1-m.human),2,16),dt/16);
  const realRate=env.eff-r.inflation,eq=naturalRate(r),rateGap=clamp(realRate-eq,-8,16);
@@ -121,7 +123,7 @@ function advance(s,r,env){
  const productivity=100*(m.tech/m.baseA)*Math.pow((m.K/m.baseK)/(m.workers/m.baseLabor),ALPHA)*Math.pow(m.human/m.baseHuman,1-ALPHA);
  const priceLevel=r.priceLevel*Math.pow(1+inflation/100,.25);
  const competitive=clamp(100*(.48+.52*m.infra)/(.48+.52*base.infra)*(1+.18*Math.log(m.tech/base.tech)-.04*(inflation-2)),30,225);
- const next={...r,gdp,pop,growth,inflation,unemployment,clean,effRate:env.eff,capital:m.K/m.baseK*100,productivity,priceLevel,competitiveness:mix(r.competitiveness,competitive,.16),gdpIndex:gdp/d.gdp*100,structure:m};
+ const next={...r,gdp,pop,growth,inflation,unemployment,clean,effRate:env.eff,capital:m.K/m.baseK*100,productivity,priceLevel,competitiveness:mix(r.competitiveness,competitive,.16),gdpIndex:gdp/d.gdp*100,structure:m,...(env.demo?{demography:env.demo.state}:{})};
  const distribution=r.civic?.domesticVersion?-.0025*(z.tax-d.tax)+.055*(1-r.civic.integrity):0;
  m.inequality=mix(base.inequality,clamp(.48-.15*m.social-.08*m.pension-.05*m.institution+.005*unemployment+distribution,.24,.65),dt/12);m.wellbeing=wellbeing(next,m);next.emissions=emission(r,next,d);return next;
 }

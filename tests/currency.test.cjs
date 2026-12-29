@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict"),fs=require("fs"),z=require("zlib");global.window=global;
-for(const m of ["data","finance","government","trade","structure-data","structure","politics","geopolitics","migration","currency","model"])require("../"+m+".js");
+for(const m of ["data","finance","government","trade","structure-data","demography-data","demography","structure","politics","geopolitics","migration","currency","model"])require("../"+m+".js");
 const W=WSL,X=W.FX,F=W.F,get=(s,id)=>s.regions.find(r=>r.id===id),sum=(s,f)=>W.sum(s.regions,f),close=(a,b,scale=1)=>assert(Math.abs(a-b)<1e-8*Math.max(1,scale,Math.abs(a),Math.abs(b)),a+" != "+b);
 function verify(s){
  const total= sum(s,r=>F.usd(r,F.total(r.finance)));

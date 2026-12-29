@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");global.window=global;
-for(const m of ["data","finance","government","trade","structure-data","structure","politics","geopolitics","migration","currency","model"])require("../"+m+".js");
+for(const m of ["data","finance","government","trade","structure-data","demography-data","demography","structure","politics","geopolitics","migration","currency","model"])require("../"+m+".js");
 const W=WSL,G=W.Geo,F=W.F,get=(s,id)=>s.regions.find(r=>r.id===id),sum=(s,f)=>W.sum(s.regions,f),close=(a,b)=>assert(Math.abs(a-b)<1e-8*Math.max(1,Math.abs(a),Math.abs(b)),a+" != "+b);
 const s=W.create(),u=get(s,"UKR"),rus=get(s,"RUS"),neu=get(s,"NEU");
 assert.equal(s.regions.length,19);assert.equal(Object.keys(s.geo.links).length,342);assert.equal(G.relation(s,"RUS","UKR").phase,"conflict");assert.equal(G.relation(s,"RUS","NEU").conflict,0);assert(u.civic.conflict>neu.civic.conflict);assert(rus.geo.financialIsolation>u.geo.financialIsolation);assert.equal(G.relation(s,"USA","EUR").pact,"defense");assert(G.link(s,"EUR","RUS").sanction>0);

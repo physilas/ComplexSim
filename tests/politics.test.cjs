@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");global.window=global;
-for(const m of ["data","finance","government","trade","structure-data","structure","politics","geopolitics","migration","currency","model"])require("../"+m+".js");
+for(const m of ["data","finance","government","trade","structure-data","demography-data","demography","structure","politics","geopolitics","migration","currency","model"])require("../"+m+".js");
 const W=WSL,P=W.P,F=W.F,get=(s,id)=>s.regions.find(x=>x.id===id);
 const sum=x=>x.reduce((a,b)=>a+b,0),close=(a,b)=>assert(Math.abs(a-b)<1e-8*Math.max(1,Math.abs(a),Math.abs(b)),a+" != "+b);
 function verify(s){
@@ -29,12 +29,14 @@ assert(new Set(baseline.regions.map(r=>r.civic.system)).size>1,"No universal pol
 // macro and spending autonomy remain active, not forced to manual.
 const social=W.clone(initial),market=W.clone(initial),green=W.clone(initial);
 for(const [s,k] of [[social,"social"],[market,"market"],[green,"green"]]){const r=get(s,"USA");P.setCourse(s,r,k);assert.equal(r.gov.mode,"auto");assert.equal(r.civic.budgetMode,"auto");}
-W.step(social,100);W.step(market,100);W.step(green,100);
+W.step(social,100);W.step(market,20);W.step(green,20);
+assert(get(green,"USA").policy.transition>get(market,"USA").policy.transition,"Green mandate must accelerate transition spending early");
+W.step(market,80);W.step(green,80);
 const a=get(social,"USA"),b=get(market,"USA"),gr=get(green,"USA");
 assert.equal(a.civic.profile,"social");assert.equal(b.civic.profile,"market");assert.equal(gr.civic.profile,"green");
 assert(F.shares(a.finance.weights).social>F.shares(b.finance.weights).social);
 assert(F.shares(b.finance.weights).research>F.shares(a.finance.weights).research);
-assert(gr.policy.transition>b.policy.transition,"Green mandate must affect climate spending");
+assert(gr.clean>b.clean+2,"Earlier climate investment must leave a durable clean-energy advantage, even if budget rates converge");
 assert(a.gov.analysis.goals.includes("Staatsleistungen"));assert(b.gov.analysis.goals.includes("Wachstum"));assert(gr.gov.analysis.goals.includes("Klimaschutz"));
 verify(social);verify(market);verify(green);
 // Institution reform takes decades and changes political and economic outcomes.

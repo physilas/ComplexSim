@@ -116,6 +116,22 @@ def run(root, port):
         page.evaluate('window._struct=document.querySelector("[data-struct=population]")')
         page.locator("#year-btn").evaluate("e=>e.click()")
         assert page.evaluate('_struct===document.querySelector("[data-struct=population]")')
+        assert page.locator(".demo-pyramid .age-track.left").count() == 21
+        assert page.locator(".demo-pyramid .age-track.right").count() == 21
+        page.select_option("#demo-metric","fertility")
+        page.select_option("#demo-partner","CHN")
+        page.locator("#demo-family").evaluate("e=>{e.value=60;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}")
+        page.locator("#demo-open").evaluate("e=>{e.value=35;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}")
+        assert page.locator("#demo-mode").input_value()=="manual"
+        assert "60,0" in page.locator("#demo-family-now").inner_text()
+        assert "35,0" in page.locator("#demo-open-now").inner_text()
+        page.evaluate('window._demoNodes=["demo-family","demo-open","demo-partner","demo-metric","demo-chart"].map(id=>document.getElementById(id))')
+        page.locator("#year-btn").evaluate("e=>e.click()")
+        assert page.evaluate('_demoNodes.every(e=>e===document.getElementById(e.id)) && R().demography.familyShare===60 && R().demography.openness===35')
+        assert page.locator("#demo-partner").input_value()=="CHN"
+        assert page.locator("#demo-metric").input_value()=="fertility"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+1")
+        print("Age pyramid, demographic policy controls, migration partner, chart and stable live DOM verified")
         page.locator(".region-tabs [data-page=politics]").click()
         page.wait_for_selector("#security-partner")
         assert page.locator("[data-politics^=group-satisfaction-]").count()==5
@@ -243,6 +259,21 @@ def run(root, port):
         assert p17.evaluate('(raw)=>backupRaw===raw',legacy17)
         print("Authentic v1.7 save migrated without losing policy; original backup available")
         old17.close()
+        legacy18=gzip.decompress((root/"tests/fixtures/v1.8-save.json.gz").read_bytes()).decode()
+        old18=browser.new_context(viewport={"width":393,"height":852},is_mobile=True,has_touch=True)
+        p18=old18.new_page()
+        p18.goto(f"http://127.0.0.1:{port}/")
+        p18.wait_for_selector("#world-map")
+        p18.evaluate("""async raw=>{await saveQueue;await new Promise((res,rej)=>{const tx=storage.transaction("save","readwrite");tx.objectStore("save").put(raw,"world");tx.oncomplete=res;tx.onerror=rej})}""",legacy18)
+        p18.reload()
+        p18.wait_for_selector("#world-map")
+        assert p18.evaluate('A().demography.startQ===4 && A().q===4 && R().policy.tax===29 && R().demography.female.length===401')
+        assert p18.evaluate('(raw)=>{const old=JSON.parse(raw).scenarios[0];return A().regions.every(r=>{const b=old.regions.find(x=>x.id===r.id);return r.pop===b.pop&&r.gdp===b.gdp&&JSON.stringify(r.structure.age)===JSON.stringify(b.structure.age)&&JSON.stringify(r.fx)===JSON.stringify(b.fx)})}',legacy18)
+        p18.locator("#settings-btn").click()
+        assert p18.locator("#export-backup19").is_visible()
+        assert p18.evaluate('(raw)=>backup19Raw===raw',legacy18)
+        print("Authentic v1.8 save migrated with identical population, age groups, GDP, FX and downloadable backup")
+        old18.close()
         browser.close()
 
 if __name__ == "__main__":

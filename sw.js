@@ -1,9 +1,9 @@
 "use strict";
-const VERSION="1.8.0";
+const VERSION="1.9.0";
 const CACHE="world-systems-lab-v"+VERSION;
 const asset=name=>"./"+name+"?v="+VERSION;
 const INDEX=asset("index.html");
-const FILES=[INDEX,...["style.css","data.js","finance.js","government.js","trade.js","structure-data.js","structure.js","politics.js","geopolitics.js","migration.js","currency.js","model.js","app.js","manifest.webmanifest","icon-192.png","icon-512.png"].map(asset),"./icon-192.png","./icon-512.png"];
+const FILES=[INDEX,...["style.css","data.js","finance.js","government.js","trade.js","structure-data.js","demography-data.js","demography.js","structure.js","politics.js","geopolitics.js","migration.js","currency.js","model.js","app.js","manifest.webmanifest","icon-192.png","icon-512.png"].map(asset),"./icon-192.png","./icon-512.png"];
 self.addEventListener("install",event=>{
  event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
